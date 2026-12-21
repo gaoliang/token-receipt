@@ -1,0 +1,87 @@
+import AppKit
+import QuartzCore
+import ReceiptCore
+
+extension Scene {
+    func clearMessage() {
+        messageID = UUID()
+        message = ""
+        notice.removeFromSuperlayer()
+    }
+
+    func toast(_ s: String, _ error: Bool = false) {
+        guard owner.visible else { return }
+        messageID = UUID()
+        let id = messageID
+        message = s
+        bad = error
+        atomicFrame {
+            notice.removeFromSuperlayer()
+            let font = NSFont.systemFont(ofSize: error ? 13 : 11, weight: .semibold)
+            notice.font = font
+            notice.fontSize = font.pointSize
+            notice.string = s
+            notice.contentsScale = window?.backingScaleFactor ?? 2
+            notice.truncationMode = .end
+            notice.alignmentMode = .center
+            notice.foregroundColor = NSColor.white.cgColor
+            notice.backgroundColor = color(0x1c1915, 0.88).cgColor
+            let w = min(331.0, ceil((s as NSString).size(withAttributes: [.font: font]).width) + 26)
+            notice.frame = boxRect(195 - w / 2, head.slot + 9, w, error ? 31 : 22)
+            notice.cornerRadius = 11
+            layer?.addSublayer(notice)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (error ? 1.55 : 0.9)) { [weak self] in
+            if self?.messageID == id { self?.clearMessage() }
+        }
+    }
+
+    func clearTips() {
+        removeAllToolTips()
+        zones.removeAll()
+        window?.invalidateCursorRects(for: self)
+    }
+
+    func addTip(_ r: CGRect, _ title: String) {
+        let tag = addToolTip(r, owner: self, userData: nil)
+        zones[tag] = title
+    }
+
+    func view(
+        _ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint,
+        userData: UnsafeMutableRawPointer?
+    ) -> String { zones[tag] ?? "" }
+
+    func tips() {
+        clearTips()
+        name.setAccessibilityLabel(L10n.text("需求名（选填）", "Trip name (optional)"))
+        for (k, b) in controls {
+            let visible = enabled(k)
+            b.isHidden = !visible
+            if visible {
+                let title = owner.title(k)
+                addTip(k.hit, title)
+                b.setAccessibilityLabel(title)
+            }
+        }
+        setAccessibilityLabel(paper?.summary ?? L10n.text("Token 小票", "Token Receipt"))
+        setAccessibilityCustomActions(
+            paper?.body.printable == true
+                ? [
+                    NSAccessibilityCustomAction(name: L10n.text("复制小票图片", "Copy receipt image")) {
+                        [weak self] in
+                        self?.exportReceipt(.copy)
+                        return true
+                    }
+                ] : [])
+        guard state == .resting, drawerMotion == nil, let p = paper else { return }
+        for tip in p.tips {
+            addTip(p.surface.projected(tip.box, slot: head.slot), tip.label)
+        }
+    }
+
+    var helpRect: CGRect? {
+        guard let paper, let tip = paper.tips.first(where: { $0.opensHelp }) else { return nil }
+        return paper.surface.projected(tip.box, slot: head.slot)
+    }
+}

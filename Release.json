@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "build": 1,
+  "repository": "gaoliang/token-receipt",
+  "package": "@gaoliangim/token-receipt",
+  "bundleID": "com.gaoliang.TokenReceipt",
+  "teamID": "",
+  "publicKey": "V+Dm2B8DxhRSM8MfejoFalYjw/yydQQxUnv563Y4frE=",
+  "minimumOS": "13.0",
+  "help": ""
+}

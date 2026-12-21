@@ -1,0 +1,116 @@
+name: Token Receipt release
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Local rehearsal or authorized publication
+        type: choice
+        options: [dry-run, github-source, github-and-npm-source]
+        default: dry-run
+      tag:
+        description: Reviewed tag matching Release.json
+        type: string
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: token-receipt-release
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: macos-15
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '24.11.1' }
+      - run: |
+          node -v
+          npm -v
+          swift test
+          Scripts/build-local.sh
+          Scripts/test-update-local.sh
+          Scripts/test-npm-update.sh
+          RECEIPT_BUILD_TEST=1 node --test Distribution/test.cjs
+          node Distribution/audit.cjs
+
+  sign:
+    if: inputs.mode != 'dry-run' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: macos-15
+    environment: release-signing
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '24.11.1' }
+      - run: Scripts/package.sh --source
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          RECEIPT_SIGNING_KEY: ${{ secrets.RECEIPT_SIGNING_KEY }}
+      - run: |
+          node Distribution/verify.cjs
+          cp Release.json dist/release/fixture.json
+          RECEIPT_FIXTURES="$PWD/dist/release" swift test --filter localRelease
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signed-release
+          path: dist/release
+          if-no-files-found: error
+
+  github:
+    needs: sign
+    runs-on: macos-15
+    environment: public-github-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '24.11.1' }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: { name: signed-release, path: dist/release }
+      - name: Verify tag, commit and public repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          test "$TAG" = "v$(plutil -extract version raw Release.json)"
+          test "$(gh repo view --json visibility -q .visibility)" = PUBLIC
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "$TAG" --verify-tag --draft --title "$TAG" --generate-notes dist/release/*.zip dist/release/manifest.json{,.sig}
+      - run: |
+          node Distribution/verify.cjs
+          RECEIPT_FIXTURES="$PWD/dist/release" swift test --filter localRelease
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: gh release edit "$TAG" --draft=false
+      - run: |
+          node Distribution/verify.cjs --public
+          RECEIPT_FIXTURES="$PWD/dist/release" RECEIPT_BUILD_TEST=1 node --test Distribution/test.cjs
+
+  npm:
+    needs: github
+    if: inputs.mode == 'github-and-npm-source'
+    runs-on: ubuntu-latest
+    environment: npm-trusted-publishing
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '24.11.1' }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: { name: signed-release, path: dist/release }
+      - run: |
+          node -v
+          npm -v
+          node Distribution/verify.cjs --public
+          npm publish ./dist/release/candidate.tgz --access public --tag latest --ignore-scripts --registry=https://registry.npmjs.org/ --provenance
+          node Distribution/verify.cjs --registry

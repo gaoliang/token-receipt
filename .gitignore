@@ -1,0 +1,13 @@
+.build/
+.swiftpm/
+.DS_Store
+*.xcuserstate
+dist/
+
+# Local design references and input recordings
+/init_task/
+/Design/
+
+# Local signing identity
+/.keys/
+*.pem
