@@ -200,6 +200,7 @@ package struct UsageSnapshot: Sendable, Codable, Equatable {
     package var mock = true
     package var origin: PlanOrigin?
     package var restricted: Bool?
+    package var reportedAt: Date?
     package var freshness: [Field: Date] = [:]
     package var complete = true
     package var day: Decimal?

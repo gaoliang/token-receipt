@@ -25,7 +25,7 @@ The npm package installs the command. Run it to verify the signed source release
 | Antigravity | Choose Plans → Antigravity to set up `agy` 1.5.22+ · 菜单内引导安装、登录，手动刷新 | Allowances by model group · 按模型组分列额度 |
 | Vercel Token Pass | Enter an AI Gateway key or launch with `AI_GATEWAY_API_KEY` · 通过安全输入框或环境变量连接 | Pass allowance and optional 5h window · 月度余额与适用的五小时窗口 |
 
-**Privacy · 隐私**  The app never reads browser cookies. A manually entered Gateway key lasts for the current connection only. A JSON import stays local and is marked as a snapshot. Exported images include quota data. Review them before sharing.
+**Privacy · 隐私**  The app never reads browser cookies. A manually entered Gateway key lasts for the current connection only. JSON imports stay local and are marked as snapshots. You can import [CodexBar usage reports](Docs/Plans.md#导入快照) for Codex and Antigravity. Exported images include quota data. Review them before sharing.
 
 应用一次显示一个数据源。切换后会清理旧票，不会把额度百分比折算成消费金额。Codex 和 Vercel 支持低额度提醒，仅适用于有明确比例的窗口。没有数据时显示横线。查看[数据来源与字段说明](Docs/Plans.md)、[本机验收记录](Docs/Acceptance.md)和[发行流程](Docs/Release.md)。
 

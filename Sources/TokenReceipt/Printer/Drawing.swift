@@ -67,7 +67,7 @@ func asset(_ name: String) -> URL? {
     {
         return u
     }
-    #if SWIFT_PACKAGE && !SWIFT_MODULE_RESOURCE_BUNDLE_UNAVAILABLE
+    #if SWIFT_PACKAGE && !RECEIPT_APP_BUNDLE && !SWIFT_MODULE_RESOURCE_BUNDLE_UNAVAILABLE
         if Bundle.main.bundleURL.pathExtension != "app" {
             return Bundle.module.resourceURL?.appendingPathComponent("Assets/" + name)
         }

@@ -106,7 +106,7 @@ import ReceiptCore
         }
         if value.complete {
             confirmed = time
-            if let old = cached, old.valid(scope, time), old.revision == value.revision,
+            if source == nil, let old = cached, old.valid(scope, time), old.revision == value.revision,
                 old.windows == value.windows
             {
                 cached = old

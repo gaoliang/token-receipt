@@ -112,8 +112,15 @@ package struct PlanProvider: UsageProvider {
     package let scope: Scope
     package var id: String { plan.rawValue }
     package let capabilities: Set<Field> = [.plans]
-    private let load: @Sendable (Date) async throws -> Data
+    private let read: @Sendable (Query) async throws -> UsageSnapshot
     package static let byteLimit = 1_048_576
+
+    private static func scope(for plan: PlanID, origin: PlanOrigin) -> Scope {
+        var scope = Scope(UUID().uuidString)
+        scope.providerID = plan.rawValue
+        scope.subscriptionID = origin.rawValue
+        return scope
+    }
 
     package init(
         _ plan: PlanID, origin: PlanOrigin = .live,
@@ -121,19 +128,38 @@ package struct PlanProvider: UsageProvider {
     ) {
         self.plan = plan
         self.origin = origin
-        var scope = Scope(UUID().uuidString)
-        scope.providerID = plan.rawValue
-        scope.subscriptionID = origin.rawValue
-        self.scope = scope
-        self.load = load
+        scope = Self.scope(for: plan, origin: origin)
+        read = { query in
+            let data = try await load(query.at)
+            return try Self.decode(data, plan: plan, origin: origin, query: query)
+        }
+    }
+
+    /// Keep the normalized windows only. The input can contain unrelated
+    /// accounts, email addresses and other providers' usage.
+    package init(importing plan: PlanID, data: Data, at date: Date = Date()) throws {
+        self.plan = plan
+        origin = .file
+        scope = Self.scope(for: plan, origin: .file)
+        let imported = try Self.decode(data, plan: plan, origin: .file, query: Query(scope, date))
+        read = { query in
+            var result = imported
+            result.at = query.at
+            return result
+        }
     }
 
     package func snapshot(_ query: Query) async throws -> UsageSnapshot {
         guard query.scope == scope else { throw UsageError.identity }
-        let data = try await load(query.at)
+        return try await read(query)
+    }
+
+    private static func decode(_ data: Data, plan: PlanID, origin: PlanOrigin, query: Query) throws
+        -> UsageSnapshot
+    {
         guard data.count <= Self.byteLimit else { throw PlanError.invalid }
         var value = UsageSnapshot(
-            scope: scope, at: query.at, fetchedAt: query.at,
+            scope: query.scope, at: query.at, fetchedAt: query.at,
             revision: String(query.at.timeIntervalSince1970), zoneID: TimeZone.current.identifier,
             plan: plan.title,
             mock: origin == .sample, origin: origin, freshness: [.plans: query.at])

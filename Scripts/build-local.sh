@@ -39,7 +39,9 @@ binary="$app/Contents/MacOS/TokenReceipt"
 mkdir -p "$app/Contents/MacOS" "$resources/Assets"
 compile() {
     local platform=$1
-    local flags=(-c release --arch "$platform" -Xswiftc -gnone -Xcc -g0
+    # The assembled app ships its own assets. SwiftPM's generated resource
+    # accessor on older toolchains embeds the absolute build directory.
+    local flags=(-c release --arch "$platform" -Xswiftc -DRECEIPT_APP_BUNDLE -Xswiftc -gnone -Xcc -g0
         -Xswiftc -debug-prefix-map -Xswiftc "$PWD=." -Xcc "-ffile-prefix-map=$PWD=." -Xlinker -dead_strip)
     # Only temporary signed rehearsal archives use this reserved identity.
     if [[ "$mode" == source && "$id" == local.tokenreceipt.integration.* ]]; then

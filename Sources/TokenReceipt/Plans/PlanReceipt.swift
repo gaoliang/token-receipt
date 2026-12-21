@@ -9,9 +9,11 @@ extension Pen {
         guard let source = snapshot.origin, let focus = snapshot.focus else { return }
         let title = snapshot.plan
         header(plan: "PLAN", badge: "AI")
-        let time = dateText(snapshot.at, "yyyy/MM/dd HH:mm", snapshot.tz)
+        let date = snapshot.reportedAt ?? snapshot.fetchedAt
+        let time = dateText(date, "yyyy/MM/dd HH:mm", snapshot.tz)
         let subtitle =
-            source == .file ? L10n.text("快照导入于 ", "Imported ") + time : source.title + "  ·  " + time
+            source == .file && snapshot.reportedAt == nil
+            ? L10n.text("快照导入于 ", "Imported ") + time : source.title + "  ·  " + time
         text(subtitle, 151, 99, 11.5, .medium, .center, 254, ink, true)
         dash(115)
         text(title, 24, 138, 19, .heavy, .left, 163)
@@ -52,7 +54,7 @@ extension Pen {
         text(note, 24, layout.foot + 18, 11.5, .medium, .left, 171, ink, true)
         label += "\n" + note
         if options.contains(.footer) {
-            barcode(dateText(snapshot.at, "yyMMddHHmm", snapshot.tz), layout.foot, false)
+            barcode(dateText(date, "yyMMddHHmm", snapshot.tz), layout.foot, false)
             stamp(
                 Mark(
                     source == .sample ? L10n.text("样票", "DEMO") : L10n.text("额度", "PLAN"),

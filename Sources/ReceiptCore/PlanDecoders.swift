@@ -49,6 +49,13 @@ extension UsageSnapshot {
     mutating func decodeWindows(_ data: Data, for source: PlanID) throws {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
+        if origin == .file && source != .vercel,
+            let imported = try CodexBarReport.match(data, provider: source, decoder: decoder)
+        {
+            windows = try imported.windows()
+            reportedAt = imported.usage?.updatedAt?.date
+            return
+        }
         switch source {
         case .codex:
             let reply = try decoder.decode(CodexReply.self, from: data)
@@ -225,6 +232,54 @@ private struct Gateway: Decodable {
                     id: "pass-month", kind: .billingMonth, resetsAt: resetsAt?.date,
                     remaining: remaining.map { Measure($0.amount) }, descriptor: .monthly))
             return result
+        }
+    }
+}
+
+/// Offline interoperability with CodexBar's JSON command. Only decode usage
+/// fields. Account identity, cookies and provider-specific extras stay out.
+private struct CodexBarReport: Decodable {
+    let provider: String
+    let usage: Usage?
+    struct Usage: Decodable {
+        let primary, secondary, tertiary: Limit?
+        let updatedAt: Timestamp?
+    }
+    struct Limit: Decodable {
+        let usedPercent: Quantity
+        let windowMinutes: Int?
+        let resetsAt: Timestamp?
+    }
+
+    static func match(_ data: Data, provider: PlanID, decoder: JSONDecoder) throws -> Self? {
+        let reports: [Self]
+        if let array = try? decoder.decode([Self].self, from: data) {
+            reports = array
+        } else if let single = try? decoder.decode(Self.self, from: data) {
+            reports = [single]
+        } else {
+            return nil
+        }
+        let matches = reports.filter { $0.provider.lowercased() == provider.rawValue }
+        // Choosing an arbitrary account would attribute its quota to another one.
+        guard matches.count == 1, let selected = matches.first else { throw PlanError.invalid }
+        return selected
+    }
+
+    func windows() throws -> [UsageWindow] {
+        guard let usage else { throw PlanError.invalid }
+        let limits = [
+            ("primary", usage.primary), ("secondary", usage.secondary), ("tertiary", usage.tertiary),
+        ]
+        return try limits.compactMap { name, limit in
+            guard let limit else { return nil }
+            guard limit.usedPercent.amount <= 100, (limit.windowMinutes ?? 1) > 0 else {
+                throw PlanError.invalid
+            }
+            return UsageWindow(
+                id: name, kind: .rolling, resetsAt: limit.resetsAt?.date,
+                fractionUsed: limit.usedPercent.amount / 100,
+                descriptor: .interval(minutes: limit.windowMinutes, group: nil))
         }
     }
 }

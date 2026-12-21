@@ -76,7 +76,7 @@ extension Machine {
 
     func showPlan() {
         if let latest, latest.valid(ledger.scope, ledger.now), planFailure == nil {
-            if let daily, case .daily(let displayed, _) = daily.body, displayed.revision == latest.revision {
+            if let daily, case .daily(let displayed, _) = daily.body, displayed == latest {
                 scene.load(daily)
             } else {
                 present(latest)

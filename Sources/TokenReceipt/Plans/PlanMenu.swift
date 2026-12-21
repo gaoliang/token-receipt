@@ -76,16 +76,19 @@ extension Machine {
         panel.allowedContentTypes = [.json]
         panel.message = L10n.text(
             "选择 \(id.title) 额度数据，请勿选择登录凭据。", "Choose \(id.title) usage data. Do not select credentials.")
+        if id != .vercel {
+            panel.message += L10n.text(" 支持 CodexBar 导出的 JSON。", " CodexBar JSON is supported.")
+        }
         panel.level = .floating
         guard withModal({ panel.runModal() }) == .OK, let url = panel.url else { return }
         let generation = ledger.generation
         Task {
             do {
                 let source = try await Self.readSnapshot(id, url)
-                _ = try await source.snapshot(Query(source.scope, Date()))
                 guard generation == ledger.generation else { return }
                 selectPlan(source)
             } catch {
+                guard generation == ledger.generation else { return }
                 alert(L10n.text("无法导入", "Import failed"), (error as? PlanError ?? .invalid).message)
             }
         }
@@ -100,7 +103,7 @@ extension Machine {
         guard let data = try file.read(upToCount: PlanProvider.byteLimit + 1),
             data.count <= PlanProvider.byteLimit
         else { throw PlanError.invalid }
-        return PlanProvider(id, origin: .file) { _ in data }
+        return try PlanProvider(importing: id, data: data)
     }
 
     func planDisplayMenu(_ menu: NSMenu) {

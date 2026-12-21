@@ -18,7 +18,13 @@ swift run TokenReceipt --check-plan antigravity
 swift run TokenReceipt --check-plan vercel
 ```
 
-以上命令读取真实额度。使用 `--demo --check-plan codex` 等命令可离线检查样例解码。导入 JSON 时请选择对应提供方的**额度响应**，不要导入登录文件。快照不自动刷新，不会触发提醒。带有历史重置日期的快照也能打印，票头标明导入时间。
+以上命令读取真实额度。使用 `--demo --check-plan codex` 等命令可离线检查样例解码。
+
+## 导入快照
+
+在「订阅与套餐 → 导入额度 JSON」中选择提供方，打开对应的**额度响应**。不要选择登录文件。快照不自动刷新，也不会触发提醒。带有历史重置日期的快照也能打印，票头优先显示来源的更新时间，缺少该字段时显示导入时间。
+
+如果已经在使用 [CodexBar](https://github.com/steipete/CodexBar/blob/main/docs/cli.md)，可以导入 `codexbar usage --format json` 输出的 Codex 和 Antigravity 记录。支持单条记录或多来源数组。同一来源有多个账户时，请先单独导出一个账户。导入仅保留所选来源的主、次和第三个额度窗口及更新时间。导出文件本身可能包含邮箱等个人信息，请妥善保管。
 
 ## 桌面客户端与登录
 

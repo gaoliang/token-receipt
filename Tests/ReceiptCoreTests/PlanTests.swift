@@ -6,7 +6,10 @@ import Testing
 private func snapshot(_ plan: PlanID, _ json: String, origin: PlanOrigin = .live) async throws
     -> UsageSnapshot
 {
-    let source = PlanProvider(plan, origin: origin) { _ in Data(json.utf8) }
+    let source =
+        origin == .file
+        ? try PlanProvider(importing: plan, data: Data(json.utf8), at: golden)
+        : PlanProvider(plan, origin: origin) { _ in Data(json.utf8) }
     return try await source.snapshot(Query(source.scope, golden))
 }
 
@@ -130,4 +133,31 @@ func planExamplesDoNotInventBillingHistory(_ plan: PlanID) async throws {
     let value = try await snapshot(.codex, old, origin: .file)
     #expect(value.planStatus == "快照")
     #expect(value.valid(value.scope, golden.addingTimeInterval(86400)))
+}
+
+@Test func importedReportSelectsOneProviderAndDropsPersonalFields() async throws {
+    let data = """
+        [{"provider":"antigravity","usage":{"primary":{"usedPercent":44,"windowMinutes":300}}},
+         {"provider":"codex","usage":{"primary":{"usedPercent":15,"windowMinutes":300},
+            "secondary":{"usedPercent":75,"windowMinutes":10080,"resetsAt":"2030-06-01T00:00:00Z"},
+            "updatedAt":"2026-01-01T00:00:00Z","identity":{"accountEmail":"private@example.org"}}}]
+        """
+    let value = try await snapshot(.codex, data, origin: .file)
+    #expect(value.windows.count == 2 && value.focus?.fraction == 0.75)
+    #expect(value.reportedAt == ISO8601DateFormatter().date(from: "2026-01-01T00:00:00Z"))
+    let encoded = String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
+    #expect(!encoded.contains("private@example.org"))
+    let other = try await snapshot(.antigravity, data, origin: .file)
+    #expect(other.focus?.fraction == 0.44)
+    await #expect(throws: PlanError.invalid) { try await snapshot(.codex, data) }
+}
+
+@Test func importedReportMustIdentifyOneAccount() async throws {
+    let single = #"{"provider":"codex","usage":{"primary":{"usedPercent":0,"windowMinutes":300}}}"#
+    let value = try await snapshot(.codex, single, origin: .file)
+    #expect(value.windows.count == 1 && value.focus?.fraction == 0)
+    await #expect(throws: PlanError.invalid) { try await snapshot(.antigravity, single, origin: .file) }
+    await #expect(throws: PlanError.invalid) {
+        try await snapshot(.codex, "[\(single),\(single)]", origin: .file)
+    }
 }
