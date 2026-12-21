@@ -5,8 +5,8 @@ umask 022
 mode=${1:-dev}
 out=${2:-"$PWD/.build/local"}
 case "$mode" in
-    dev|source|universal) ;;
-    *) echo 'usage: build-local.sh [dev|source|universal] [output directory]' >&2; exit 2 ;;
+    dev|source|source-pinned|source-fallback|universal|notarized) ;;
+    *) echo 'usage: build-local.sh [dev|source|source-pinned|source-fallback|universal|notarized] [output directory]' >&2; exit 2 ;;
 esac
 xcrun --find swift >/dev/null || { echo '需要 Swift 5.9+ 命令行工具' >&2; exit 1; }
 xcrun --sdk macosx --show-sdk-path >/dev/null
@@ -44,7 +44,7 @@ compile() {
     local flags=(-c release --arch "$platform" -Xswiftc -DRECEIPT_APP_BUNDLE -Xswiftc -gnone -Xcc -g0
         -Xswiftc -debug-prefix-map -Xswiftc "$PWD=." -Xcc "-ffile-prefix-map=$PWD=." -Xlinker -dead_strip)
     # Only temporary signed rehearsal archives use this reserved identity.
-    if [[ "$mode" == source && "$id" == local.tokenreceipt.integration.* ]]; then
+    if [[ "$id" == local.tokenreceipt.integration.* ]]; then
         flags+=(-Xswiftc -DRECEIPT_INTEGRATION)
     fi
     swift build "${flags[@]}" --product TokenReceipt >&2
@@ -53,7 +53,7 @@ compile() {
     cp "$path/TokenReceipt" "$stage/$platform"
 }
 compile "$arch"
-if [[ $mode == universal ]]; then
+if [[ $mode == universal || $mode == notarized ]]; then
     if [[ $arch == arm64 ]]; then compile x86_64; else compile arm64; fi
     lipo -create "$stage/arm64" "$stage/x86_64" -output "$binary"
     for platform in arm64 x86_64; do
@@ -61,7 +61,13 @@ if [[ $mode == universal ]]; then
     done
 else
     cp "$stage/$arch" "$binary"
-    if [[ $mode == source ]]; then printf '1\n' > "$resources/SourceBuild.txt"; fi
+    if [[ $mode == source || $mode == source-pinned || $mode == source-fallback ]]; then
+        printf '1\n' > "$resources/SourceBuild.txt"
+        # Old updaters always invoke "source". New explicit --build installs
+        # use source-pinned and stay on that channel for future releases.
+        if [[ $mode == source ]]; then printf '1\n' > "$resources/LegacySource.txt"; fi
+        if [[ $mode == source-fallback ]]; then printf '1\n' > "$resources/AutomaticSource.txt"; fi
+    fi
 fi
 cp Sources/TokenReceipt/Assets/{Stock.png,Help.txt,Help.en.txt} "$resources/Assets"
 if [[ $mode != dev ]]; then
@@ -88,9 +94,13 @@ done
 iconutil -c icns "$icons" -o "$resources/AppIcon.icns"
 strip -S "$binary"
 if LC_ALL=C grep -aqF "$PWD/" "$binary"; then echo '构建目录进入了可执行文件' >&2; exit 1; fi
-if [[ $mode == universal ]]; then
+if [[ $mode == notarized ]]; then
+    [[ -n "$(config teamID)" ]] || exit 2
     codesign --force --timestamp --options runtime --sign "${DEVELOPER_ID:?}" "$app"
 else
+    if [[ $mode == universal && -n "$(config teamID)" ]]; then
+        echo 'A configured Developer ID requires the notarized channel.' >&2; exit 2
+    fi
     codesign --force --sign - "$app"
 fi
 codesign --verify --deep --strict --all-architectures "$app"

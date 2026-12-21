@@ -36,9 +36,10 @@ import ServiceManagement
         addItem(Command(title, symbol, on, enabled, run))
     }
 
-    func group(_ title: String, _ icon: String? = nil, build: (NSMenu) -> Void) {
+    func group(_ title: String, _ icon: String? = nil, on: Bool = false, build: (NSMenu) -> Void) {
         let submenu = NSMenu(native: title)
         let root = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        root.state = on ? .on : .off
         if let icon { root.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil) }
         build(submenu)
         root.submenu = submenu
@@ -142,7 +143,7 @@ extension Machine {
         }
         appearanceMenu(m)
         if hasPlan { planAlerts(m) } else { reminderMenu(m) }
-        if ledger.source?.origin != .file && !manualQuota { intervalMenu(m) }
+        if !hasPlan || plans.all.contains(where: { $0.automatic }) { intervalMenu(m) }
         languageMenu(m)
         generalMenu(m)
         return m

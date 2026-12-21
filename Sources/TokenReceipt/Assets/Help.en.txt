@@ -1,4 +1,4 @@
-Choose Plans in the gear menu or right-click the menu bar icon. Codex can use its desktop app. The Antigravity submenu guides you through installing agy and signing in. Select Read allowance to refresh. Vercel Token Pass uses your AI Gateway key for this session. The app starts with sample data and never converts percentages to money.
+Choose Plans in the gear menu or right-click the menu bar icon. Select multiple providers and click a balance to switch receipts. Codex can use its desktop app. The Antigravity submenu guides you through installing agy and signing in. Select Read allowance to refresh. For Vercel Token Pass, paste an AI Gateway key with ⌘V. It lasts for this session. The app starts with sample data and never converts percentages to money.
 
 The menu bar highlights the tightest known window. Hover over the bars to see details. A dash means the provider did not return a value. Times use your Mac’s time zone for connected plans.
 

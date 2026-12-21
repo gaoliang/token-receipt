@@ -99,6 +99,42 @@ func publicUpgrade() async throws {
     }
 }
 
+@Test func automaticInstallPolicy() throws {
+    let app = try Identity.read(
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Release.json"))
+    let asset = Artifact(name: "source", size: 1, sha256: String(repeating: "0", count: 64))
+    func release(_ binary: Bool, signing: String? = nil) -> Manifest {
+        Manifest(
+            schema: 1, repository: app.repository, package: app.package, bundleID: app.bundleID,
+            channel: "stable", minimumOS: app.minimumOS, tag: "v1.0.0",
+            mode: binary ? "universal-and-source" : "source-only", universalSigning: signing,
+            version: "1.0.0", build: 10,
+            assets: binary ? ["universal": asset, "source": asset] : ["source": asset])
+    }
+    let dual = release(true, signing: "adhoc")
+    let policy = UpdatePolicy.automatic
+    #expect(policy.preferred(for: dual) == .universal)
+    #expect(policy.preferred(for: release(false)) == .source)
+    #expect(UpdatePolicy.fixed(.source).preferred(for: dual) == .source)
+    let rollback = ReleaseError("restored", reason: .launchRolledBack)
+    for failure in [rollback, ReleaseError("missing", reason: .unavailable)] {
+        #expect(policy.shouldBuild(after: failure, trying: .universal, current: "0.0.9", release: dual))
+        #expect(!policy.shouldBuild(after: failure, trying: .universal, current: dual.version, release: dual))
+        #expect(!policy.shouldBuild(after: failure, trying: .source, current: "0.0.9", release: dual))
+        #expect(
+            !policy.shouldBuild(after: failure, trying: .universal, current: "0.0.9", release: release(true)))
+    }
+    #expect(
+        !policy.shouldBuild(
+            after: ReleaseError("bad signature"), trying: .universal, current: "0.0.9", release: dual))
+    #expect(
+        !policy.shouldBuild(after: CancellationError(), trying: .universal, current: "0.0.9", release: dual))
+    #expect(
+        !UpdatePolicy.fixed(.universal).shouldBuild(
+            after: rollback, trying: .universal, current: "0.0.9", release: dual))
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["RECEIPT_FIXTURES"] != nil))
 func localRelease() async throws {
     let env = ProcessInfo.processInfo.environment
@@ -151,7 +187,23 @@ func localRelease() async throws {
     let client = ReleaseClient(old, release)
     let found = try await client.latest(.source)
     let m = try #require(found)
-    await #expect(throws: ReleaseError.self) { try await client.latest(.universal) }
+    var universalApp: URL?
+    if let binary = m.assets["universal"] {
+        let universal = try await client.latest(.universal)
+        #expect(universal?.version == config.version)
+        let same = try await current.currentUniversal()
+        #expect(same.build == config.build)
+        let payload = try await client.download(m, .universal)
+        #expect(payload.count == binary.size)
+        try Archive.inspect(payload, channel: .universal)
+        #expect(throws: ReleaseError.self) { try Archive.inspect(payload, channel: .source) }
+        let destination = try privateDirectory(in: scratch)
+        let app = try Archive.stage(payload, m, .universal, old, in: destination)
+        universalApp = app
+        #expect(try Installed.check(app, config).1 == .universal)
+    } else {
+        await #expect(throws: ReleaseError.self) { try await client.latest(.universal) }
+    }
     #expect(try await client.download(m, .source) == bytes)
     guard env["RECEIPT_INSTALL_TEST"] == "1" else { return }
     let candidate = try Archive.stage(bytes, m, .source, config, in: scratch)
@@ -194,6 +246,33 @@ func localRelease() async throws {
     #expect(try Installed.check(target, config).0.version == config.version)
     #expect(throws: ReleaseError.self) { try Installer.replace(priorApp, target, old) }
     #expect(try fm.contentsOfDirectory(atPath: apps.path).count == 2)
+
+    if let universalApp {
+        #expect(!Installed.isLegacySource(candidate))
+        let marker = target.appendingPathComponent("Contents/Resources/LegacySource.txt")
+        try Data("1\n".utf8).write(to: marker)
+        try run("/usr/bin/codesign", ["--force", "--sign", "-", target.path])
+        #expect(Installed.isLegacySource(target))
+        #expect(throws: ReleaseError.self) { try Installer.replace(candidate, target, config) }
+        try Installer.replace(candidate, target, config, allowSwitch: true)
+        #expect(!Installed.isLegacySource(target))
+        #expect(throws: ReleaseError.self) {
+            try Installer.replace(candidate, target, config, allowSwitch: true)
+        }
+        #expect(throws: ReleaseError.self) { try Installer.replace(universalApp, target, config) }
+        do {
+            try Installer.replace(universalApp, target, config, allowSwitch: true) { _ in
+                throw ReleaseError("Incompatible app")
+            }
+            Issue.record("The simulated launch must fail")
+        } catch let failure as ReleaseError {
+            #expect(failure.reason == .launchRolledBack)
+        }
+        #expect(try Installed.check(target, config).1 == .source)
+        try Installer.replace(universalApp, target, config, allowSwitch: true)
+        #expect(try Installed.check(target, config).1 == .universal)
+        #expect(throws: ReleaseError.self) { try Installer.replace(priorApp, target, old, allowSwitch: true) }
+    }
 
     // Losing ownership must prevent both automatic rollback and cleanup.
     let interrupted = scratch.appendingPathComponent("interrupted")

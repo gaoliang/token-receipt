@@ -3,9 +3,14 @@ import Foundation
 import Localizations
 
 package struct ReleaseError: LocalizedError {
+    package enum Reason: Sendable { case failure, unavailable, launchRolledBack }
     package let errorDescription: String?
+    package let reason: Reason
 
-    package init(_ description: String) { errorDescription = description }
+    package init(_ description: String, reason: Reason = .failure) {
+        errorDescription = description
+        self.reason = reason
+    }
 }
 
 package struct Version: Comparable, Sendable, CustomStringConvertible {
@@ -65,6 +70,33 @@ package struct Identity: Decodable, Sendable {
 
 package enum Channel: String, Sendable { case source, universal }
 
+/// A local build may have been the only way to run the previous version.
+/// Only an explicit --build pins future updates to source.
+package enum UpdatePolicy: Sendable, Equatable {
+    case automatic
+    case fixed(Channel)
+
+    package var required: Channel? {
+        if case .fixed(let channel) = self { return channel }
+        return nil
+    }
+
+    package func preferred(for manifest: Manifest) -> Channel {
+        required ?? (manifest.assets["universal"] == nil ? .source : .universal)
+    }
+
+    /// Authentication errors, unsafe archives, and failed rollbacks are final.
+    /// A working source build of this exact version never needs rebuilding.
+    package func shouldBuild(
+        after error: Error, trying channel: Channel, current: String, release: Manifest
+    ) -> Bool {
+        guard self == .automatic, channel == .universal, release.universalSigning == "adhoc",
+            current != release.version, let failure = error as? ReleaseError
+        else { return false }
+        return failure.reason == .unavailable || failure.reason == .launchRolledBack
+    }
+}
+
 package struct Artifact: Decodable, Sendable {
     package let name: String
     package let size: Int
@@ -95,6 +127,7 @@ package struct Manifest: Decodable, Sendable {
     let minimumOS: String
     let tag: String
     let mode: String
+    let universalSigning: String?
     package let version: String
     package let build: Int32
     package let assets: [String: Artifact]
@@ -120,6 +153,8 @@ package struct Manifest: Decodable, Sendable {
                 ? (version > installed && m.build > identity.build)
                 : (version == installed && m.build == identity.build),
             ["source-only", "universal-and-source"].contains(m.mode),
+            m.universalSigning
+                == (m.mode == "universal-and-source" && identity.teamID.isEmpty ? "adhoc" : nil),
             Set(m.assets.keys) == (m.mode == "source-only" ? ["source"] : ["source", "universal"]),
             m.assets.allSatisfy({ $0.value.check(expected, $0.key) })
         else {
@@ -181,13 +216,15 @@ package final class PublicTransport: NSObject, ReleaseTransport, URLSessionTaskD
         request.setValue("TokenReceipt", forHTTPHeaderField: "User-Agent")
         let (bytes, res) = try await session.bytes(for: request)
         guard let response = res as? HTTPURLResponse, response.statusCode == 200 else {
-            if (res as? HTTPURLResponse)?.statusCode == 404 && url.host == "registry.npmjs.org" {
+            let status = (res as? HTTPURLResponse)?.statusCode
+            if status == 404 && url.host == "registry.npmjs.org" {
                 throw RegistryError.packageNotFound
             }
             throw ReleaseError(
                 L10n.text(
                     "无法下载更新，请检查网络或等发行完成",
-                    "Unable to download the update. Check your connection or try again after publication."))
+                    "Unable to download the update. Check your connection or try again after publication."),
+                reason: [404, 408, 500, 502, 503, 504].contains(status ?? 0) ? .unavailable : .failure)
         }
         var data = Data()
         for try await byte in bytes {
@@ -253,16 +290,27 @@ package struct ReleaseClient: Sendable {
         return version
     }
 
-    package func latest(_ channel: Channel) async throws -> Manifest? {
+    package func latest(_ channel: Channel? = nil) async throws -> Manifest? {
         let version = try await publishedVersion()
         guard let local = Version(identity.version) else {
             throw ReleaseError(L10n.text("本地版本无效", "The local version is invalid."))
         }
         if version <= local { return nil }
-        let bytes = try await transport.data(endpoint(version.description, "manifest.json"), limit: 262144)
-        let sig = try await transport.data(endpoint(version.description, "manifest.json.sig"), limit: 1024)
-        let manifest = try Manifest.verify(bytes, sig, identity: identity, expected: version.description)
-        guard manifest.assets[channel.rawValue] != nil else {
+        return try await manifest(version.description, for: channel, upgrade: true)
+    }
+
+    /// A legacy client can build this release once from source, then request
+    /// the exact same signed release for a channel switch without downgrading.
+    package func currentUniversal() async throws -> Manifest {
+        try await manifest(identity.version, for: .universal, upgrade: false)
+    }
+
+    private func manifest(_ version: String, for channel: Channel?, upgrade: Bool) async throws -> Manifest {
+        let bytes = try await transport.data(endpoint(version, "manifest.json"), limit: 262144)
+        let sig = try await transport.data(endpoint(version, "manifest.json.sig"), limit: 1024)
+        let manifest = try Manifest.verify(
+            bytes, sig, identity: identity, expected: version, upgrade: upgrade)
+        if let channel, manifest.assets[channel.rawValue] == nil {
             throw ReleaseError(
                 L10n.text(
                     "新版仅提供源码，当前通用版保持不变",
@@ -275,7 +323,13 @@ package struct ReleaseClient: Sendable {
         guard let a = m.assets[channel.rawValue] else {
             throw ReleaseError(L10n.text("所选渠道没有安装包", "No installer is available for the selected channel."))
         }
-        let data = try await transport.data(endpoint(m.version, a.name), limit: a.size)
+        let data: Data
+        do {
+            data = try await transport.data(endpoint(m.version, a.name), limit: a.size)
+        } catch let error as URLError where error.code == .timedOut {
+            try Task.checkCancellation()
+            throw ReleaseError(L10n.text("下载更新超时", "The update download timed out."), reason: .unavailable)
+        }
         try a.verify(data)
         return data
     }

@@ -5,16 +5,17 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { sourceFile, verifyManifest, verifyAsset } = require('./install.cjs');
+const { sourceFile } = require('./install.cjs');
+const { verifyPackage } = require('./verify.cjs');
 
 const base = path.resolve(__dirname, '..');
-const dir = path.join(base, 'dist', 'dry-run');
+const dir = path.resolve(process.env.RECEIPT_OUTPUT || path.join(base, 'dist', 'dry-run'));
 const app = path.join(base, '.build', 'local', 'Token Receipt Dev.app', 'Contents');
 const read = name => fs.readFileSync(path.join(dir, name));
 const unpack = (tool, ...args) => execFileSync('/usr/bin/' + tool, args, { maxBuffer: 16 * 1024 * 1024 });
 const list = bytes => bytes.toString().trim().split('\n').sort();
 const config = JSON.parse(read('fixture.json'));
-const manifest = verifyManifest(read('manifest.json'), read('manifest.json.sig'), config);
+const { manifest } = verifyPackage(dir, config);
 const releaseHosts = new Set(['github.com', 'api.github.com', 'registry.npmjs.org', 'release-assets.githubusercontent.com']);
 const setupGuide = 'https://antigravity.google/docs/install/?tab=cli';
 const creditEndpoint = 'https://ai-gateway.vercel.sh/v1/credits';
@@ -37,7 +38,6 @@ function inspect(name, data) {
 }
 
 const source = manifest.assets.source;
-verifyAsset(read(source.name), source, 'source');
 const zip = path.join(dir, source.name);
 const files = list(unpack('unzip', '-Z1', zip));
 assert(files.every(sourceFile));
@@ -46,8 +46,17 @@ for (const name of ['fixture.json', 'manifest.json', 'pack-report.json']) inspec
 
 const tgz = path.join(dir, 'candidate.tgz');
 const pkg = list(unpack('tar', '-tzf', tgz));
-assert.deepEqual(pkg, ['LICENSE', 'README.md', 'UpdateKey.txt', 'install.cjs', 'package.json'].map(f => 'package/' + f));
-for (const file of pkg) inspect(file, unpack('tar', '-xOf', tgz, file));
+// verifyPackage matched every bundled ZIP byte for byte. Inspect the archive
+// entries themselves instead of searching for patterns in compressed data.
+for (const file of pkg) {
+  if (!file.endsWith('.zip')) inspect(file, unpack('tar', '-xOf', tgz, file));
+}
+if (manifest.assets.universal) {
+  const binary = path.join(dir, manifest.assets.universal.name);
+  for (const file of list(unpack('unzip', '-Z1', binary))) {
+    if (!file.endsWith('/')) inspect(file, unpack('unzip', '-p', binary, file));
+  }
+}
 const metadata = JSON.parse(unpack('tar', '-xOf', tgz, 'package/package.json'));
 assert.equal(metadata.name, config.package);
 assert.equal(metadata.version, config.version);

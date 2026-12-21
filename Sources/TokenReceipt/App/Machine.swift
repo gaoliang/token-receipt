@@ -50,7 +50,8 @@ final class Dot: NSView {
     var dialogDepth = 0
     var exporter: Exporter!
     var landing = Landing()
-    var fetching = false
+    var fetchingLedger = false
+    var fetching: Bool { plans.active.map { $0.task != nil } ?? fetchingLedger }
     var autoHide: Timer?
     // A closing drawer may still carry a completed trip awaiting its first feed.
     var finishing: Bool { ride?.end != nil || pendingTrip != nil }
@@ -60,7 +61,9 @@ final class Dot: NSView {
     var sample = false
     var daily: Paper?
     var latest: UsageSnapshot?
-    let ledger = LedgerSession()
+    let plans = PlanConnections()
+    let demoLedger = LedgerSession()
+    var ledger: LedgerSession { plans.active?.ledger ?? demoLedger }
     lazy var updates = Updates(self)
     var reminders = Alerts()
     var stamps = MarkBook()
@@ -78,10 +81,8 @@ final class Dot: NSView {
     var antigravitySetup: AntigravitySetup?
     var setupTask: Task<Void, Never>?
     var quitAfterSetup = false
-    var planTask: Task<Void, Never>?
-    var planFailure: PlanError?
-    var planAlert = LowQuotaAlert()
-    var hasPlan: Bool { ledger.source != nil }
+    var planFailure: PlanError? { plans.active?.failure }
+    var hasPlan: Bool { plans.active != nil }
     var isAutomatic = false
     var initialClock: Date? {
         argument("--at").flatMap(ISO8601DateFormatter().date) ?? (testing ? golden : nil)
@@ -247,7 +248,8 @@ final class Dot: NSView {
         let title =
             name + (running ? L10n.text(" · 打表中", " · Meter running") : "")
             + (text.isEmpty ? "" : "\n" + text)
-        let detail = statusDetail(s)
+        let others = plans.all.filter { $0 !== plans.active }.map { "\n" + $0.summary }.joined()
+        let detail = statusDetail(s) + others
         b.toolTip = title + detail
         b.setAccessibilityLabel(title + detail)
         b.layoutSubtreeIfNeeded()

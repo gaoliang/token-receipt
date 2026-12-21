@@ -1,5 +1,6 @@
 import AppKit
 import ReceiptCore
+import ReleaseKit
 
 let args = CommandLine.arguments
 
@@ -31,6 +32,8 @@ if args.contains("--install-verified") {
         exit(0)
     } catch {
         FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+        // Only signal a retry to npm after the original app is safely restored.
+        if (error as? ReleaseError)?.reason == .launchRolledBack { exit(EX_UNAVAILABLE) }
         exit(1)
     }
 }

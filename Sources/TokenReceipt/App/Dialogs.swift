@@ -8,9 +8,12 @@ extension Machine {
             prompt.window.level = .floating
             if let input {
                 prompt.accessoryView = input
+                prompt.layout()
                 prompt.window.initialFirstResponder = input
             }
-            return prompt.runModal()
+            let response = prompt.runModal()
+            if response == .alertFirstButtonReturn { input?.validateEditing() }
+            return response
         }
     }
 

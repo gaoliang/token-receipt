@@ -57,6 +57,22 @@ extension Machine {
             applyLanguage(old)
             hide()
         }
+        let balances = plans.all.map(\.summary)
+        let menu = makeMenu()
+        try check(
+            plans.all.map(\.id) == PlanID.allCases && plans.restorable.isEmpty
+                && balances.allSatisfy { menu.item(withTitle: $0) != nil },
+            "多个订阅同时显示，样例不写入偏好")
+        let cached = plans[.codex]?.ledger.valid
+        viewPlan(.codex)
+        try check(
+            !fetching && latest == cached && scene.paper?.summary.contains(PlanID.codex.title) == true,
+            "切换订阅立即显示对应的缓存小票")
+        hide()
+        removePlan(.vercel)
+        try check(plans.all.count == 2 && plans[.vercel] == nil && latest == cached, "移除后台订阅保留当前小票")
+        removePlan(.codex)
+        try check(plans.active?.id == .antigravity && latest == ledger.valid, "移除当前订阅切换至剩余来源")
         let cli = PlanProvider(.antigravity) { _ in
             Data(
                 #"{"groups":[{"name":"Gemini","buckets":[{"window":"weekly","remaining_fraction":0.74}]}]}"#
@@ -69,6 +85,17 @@ extension Machine {
         try check(!fetching && manualQuota && latest?.windows.count == 1, "Antigravity 手动刷新不触发后台轮询")
         hide()
 
+        let entered = ledger.generation
+        let prior = plans[.antigravity]
+        selectPlan(.sample(.codex))
+        try await waitForPlan()
+        completePlanSetup(cli, replacing: prior, startedOn: entered)
+        await plans[.antigravity]?.task?.value
+        try check(
+            plans.active?.id == .codex && plans[.antigravity] !== prior
+                && plans[.antigravity]?.ledger.valid?.windows.count == 1, "登录期间切换小票，后台连接仍完成读取")
+        hide()
+
         let quota = PlanProvider(.codex) { time in
             let used = time == golden ? 70 : 95
             return Data("{\"rateLimits\":{\"primary\":{\"usedPercent\":\(used)}}}".utf8)
@@ -79,6 +106,22 @@ extension Machine {
         try check(
             reminder.observe(before, threshold: 10) == nil && reminder.observe(after, threshold: 10) != nil
                 && reminder.observe(after, threshold: 10) == nil, "低额度提醒跨过阈值只报一次")
+        let originalLevel = prefs.lowQuota
+        prefs.lowQuota = 10
+        selectPlan(quota)
+        try await waitForPlan()
+        viewPlan(.antigravity)
+        hide()
+        let background = plans[.codex]
+        background?.pendingWarning = background?.ledger.valid?.windows.first
+        deliverQuotaWarnings()
+        try check(!visible && background?.pendingWarning != nil, "后台提醒保留至面板打开")
+        show()
+        try check(
+            scene.message.contains(PlanID.codex.title) && background?.pendingWarning == nil
+                && plans.active?.id == .antigravity, "提示后台来源且不改变当前小票")
+        hide()
+        prefs.lowQuota = originalLevel
         selectPlan(PlanProvider(.codex) { _ in throw PlanError.authentication })
         try await waitForPlan()
         try check(latest == nil && daily == nil && scene.paper?.body.printable == false, "读取失败后隔离旧票")
@@ -88,14 +131,20 @@ extension Machine {
                 throw PlanError.invalid
             })
         try await pause(0.03)
+        try check(
+            plans.restorable.first == PlanID.vercel.rawValue
+                && Set(plans.restorable) == Set(PlanID.allCases.map(\.rawValue)),
+            "仅保存订阅标识，当前订阅排在首位")
         hide()
         selectPlan(.sample(.codex))
         try await waitForPlan()
         try await pause(0.3)
-        try check(latest?.scope.providerID == "codex" && planFailure == nil, "丢弃旧连接的迟到响应")
+        try check(
+            latest?.scope.providerID == "codex" && planFailure == nil && plans[.vercel]?.failure == .invalid,
+            "后台订阅的迟到错误不会覆盖当前小票")
         hide()
         change(.standard)
-        try check(!hasPlan && daily == nil && scene.paper == nil, "切回模拟账本立即清除隐藏订阅")
+        try check(!hasPlan && plans.all.isEmpty && daily == nil && scene.paper == nil, "切回模拟账本立即清除隐藏订阅")
         hide()
     }
 }

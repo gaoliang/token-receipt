@@ -215,7 +215,12 @@ extension Machine {
         advanceClock()
         try await pause(0.1)
         try select("finishMeter")
-        try await pause(0.4)
+        let settlementDeadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while (ride != nil || finishing || view.paper?.body.taxi != true)
+            && ContinuousClock.now < settlementDeadline
+        {
+            try await pause(0.02)
+        }
         try check(visible && view.paper?.body.taxi == true && lastTrip?.total == 3.27, "面板收起后菜单结单")
         press(.main)
         try await pause(0.25)
@@ -246,6 +251,7 @@ extension Machine {
         try await pause(0.35)
         try check(latest?.month == 100 && view.message.contains("$100"), "一步跨档")
         try exerciseCustomReminder()
+        try exerciseSecureInput()
         try check(!releaseEnabled && updates.readiness(automatic: true) == .wait, "开发版离线，面板打开时延后自动安装")
         view.exportReceipt(.file, explicit: true)
         hide()
@@ -355,6 +361,55 @@ extension Machine {
         try check(
             editable && prefs.dollars == previous && panel.isVisible && dialogDepth == 0, "自定义提醒前置、编辑、取消后恢复面板"
         )
+    }
+
+    private func exerciseSecureInput() throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let replacement = "example-for-input-test"
+        board.clearContents()
+        try check(board.setString(replacement, forType: .string), "安全输入使用独立剪贴板")
+
+        let prompt = NSAlert()
+        prompt.messageText = "Secure input test"
+        prompt.addButton(withTitle: "OK")
+        let field = SecureInputField(frame: boxRect(0, 0, 280, 25))
+        field.stringValue = "replace"
+        defer { field.stringValue = "" }
+        var pasted = false
+        field.pasteSelection = { editor in
+            pasted = editor.readSelection(from: board, type: .string)
+        }
+        var selected = false
+        let exercise = Timer(timeInterval: 0.25, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                defer { NSApp.stopModal(withCode: .alertFirstButtonReturn) }
+                guard let window = NSApp.modalWindow,
+                    let editor = field.currentEditor() as? NSTextView, window.firstResponder === editor
+                else { return }
+                func command(_ character: String, _ key: UInt16) -> NSEvent? {
+                    NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: .command,
+                        timestamp: CACurrentMediaTime(), windowNumber: window.windowNumber, context: nil,
+                        characters: character, charactersIgnoringModifiers: character,
+                        isARepeat: false, keyCode: key)
+                }
+                editor.setSelectedRange(NSRange(location: 0, length: 0))
+                guard let selectAll = command("a", 0), let paste = command("v", 9) else { return }
+                selected =
+                    window.performKeyEquivalent(with: selectAll)
+                    && editor.selectedRange() == NSRange(location: 0, length: editor.string.utf16.count)
+                // Dispatch directly so even a failed shortcut cannot fall back to the general pasteboard.
+                _ = field.performKeyEquivalent(with: paste)
+            }
+        }
+        RunLoop.main.add(exercise, forMode: .modalPanel)
+        defer { exercise.invalidate() }
+        let response = modal(prompt, field)
+        try check(selected, "密钥输入框获得焦点并响应 ⌘A")
+        try check(
+            pasted && response == .alertFirstButtonReturn && field.stringValue == replacement,
+            "⌘V 替换选区，确认后读取安全输入")
     }
 
     private func exerciseRecovery() async throws {

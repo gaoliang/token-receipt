@@ -8,26 +8,29 @@ A native macOS menu bar printer for Codex, Antigravity and Vercel Token Pass. Se
 
 ## Install · 安装
 
-macOS 13+ · Node.js 24.x · Xcode Command Line Tools with Swift 5.9+
+macOS 13+ · Node.js 24.x · Apple silicon & Intel
 
 ```sh
-npm install --global https://github.com/gaoliang/token-receipt/releases/download/v0.0.2/token-receipt-0.0.2.tgz
-token-receipt
+npx --yes --registry=https://registry.npmjs.org/ @gaoliangim/token-receipt@latest
 ```
 
-The GitHub release includes the npm installer for `@gaoliangim/token-receipt`. Run `token-receipt` to verify the signed source release, build locally and open `~/Applications/Token Receipt.app`. No npm lifecycle scripts. The app checks for updates daily by default. Turn that off or check manually in the gear menu.
+The npm package includes the universal app, source, installer and signed manifest. The installer verifies both archives locally, installs to `~/Applications/Token Receipt.app` and opens the app. The prebuilt app is ad-hoc signed and has no Apple notarization. If the verified app cannot start, the installer can fall back to the bundled source. Compiling requires Swift 5.9+ and the macOS Command Line Tools. Pass `--build` to always compile.
 
-首发提供签名源码包。运行安装命令后会在本机编译，首次构建需要一些时间。右键菜单栏笑脸或点击齿轮，在「订阅与套餐」中连接一个来源，在「语言」中选择跟随系统、简体中文或 English。首次启动使用演示账本。可在菜单中关闭每日更新检查或手动更新。
+默认安装预编译通用版，无需 Xcode 或 sudo。安装器会核验包内签名和两份归档，无需另行下载。通用版采用 ad-hoc 签名，未经 Apple 公证，部分 Mac 的安全策略可能阻止启动。已验证的通用版无法启动时，安装器会尝试从随包源码编译。编译需要带 Swift 5.9+ 的命令行工具。想一直使用源码版，可在命令末尾加 `--build`。
+
+The gear menu lets you check for updates, disable the daily update or select multiple plans. Choose a balance in the main menu to switch receipts. In-app upgrades from 0.0.1 and 0.0.2 compile once more. Migration is automatic.
+
+首次启动使用模拟账本。右键菜单栏笑脸或点击齿轮，在「订阅与套餐」里多选来源，点击主菜单里的余额切换小票。在「语言」中选择跟随系统、简体中文或 English。默认每日自动检查更新，可在菜单里关闭或手动检查。0.0.1 和 0.0.2 从应用内升级需再编译一次，后续迁移自动完成。
 
 | Plans · 订阅 | Connect · 接入方式 | Receipt · 票面 |
 | --- | --- | --- |
 | Codex | Sign in to the Codex app or CLI · 优先识别桌面 App | Primary and secondary limits, resets, optional credits · 主次窗口、重置时间和可用点数 |
 | Antigravity | Choose Plans → Antigravity to set up `agy` 1.5.22+ · 菜单内引导安装、登录，手动刷新 | Allowances by model group · 按模型组分列额度 |
-| Vercel Token Pass | Enter an AI Gateway key or launch with `AI_GATEWAY_API_KEY` · 通过安全输入框或环境变量连接 | Pass allowance and optional 5h window · 月度余额与适用的五小时窗口 |
+| Vercel Token Pass | Enter an AI Gateway key or launch with `AI_GATEWAY_API_KEY` · 安全输入框支持 ⌘V 粘贴 | Pass allowance and optional 5h window · 月度余额与适用的五小时窗口 |
 
 **Privacy · 隐私**  The app never reads browser cookies. A manually entered Gateway key lasts for the current connection only. JSON imports stay local and are marked as snapshots. You can import [CodexBar usage reports](Docs/Plans.md#导入快照) for Codex and Antigravity. Exported images include quota data. Review them before sharing.
 
-应用一次显示一个数据源。切换后会清理旧票，不会把额度百分比折算成消费金额。Codex 和 Vercel 支持低额度提醒，仅适用于有明确比例的窗口。没有数据时显示横线。查看[数据来源与字段说明](Docs/Plans.md)、[本机验收记录](Docs/Acceptance.md)和[发行流程](Docs/Release.md)。
+不同订阅独立刷新、缓存和显示额度。切换小票不会断开其他来源，百分比不折算为消费金额。Codex 和 Vercel 支持低额度提醒，仅适用于有明确比例的窗口。没有数据时显示横线。查看[数据来源与字段说明](Docs/Plans.md)、[本机验收记录](Docs/Acceptance.md)和[发行流程](Docs/Release.md)。
 
 ## Try it locally · 本地试打
 

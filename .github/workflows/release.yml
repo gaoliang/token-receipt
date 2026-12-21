@@ -5,7 +5,7 @@ on:
       mode:
         description: Local rehearsal or authorized publication
         type: choice
-        options: [dry-run, github-source, github-and-npm-source]
+        options: [dry-run, github, github-and-npm]
         default: dry-run
       tag:
         description: Reviewed tag matching Release.json
@@ -46,7 +46,8 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with: { node-version: '24.11.1' }
-      - run: Scripts/package.sh --source
+      - run: Scripts/build-universal.sh
+      - run: node Distribution/pack.cjs --release --universal
         env:
           RELEASE_TAG: ${{ inputs.tag }}
           RECEIPT_SIGNING_KEY: ${{ secrets.RECEIPT_SIGNING_KEY }}
@@ -85,7 +86,8 @@ jobs:
           installer="dist/release/token-receipt-$version.tgz"
           cp dist/release/candidate.tgz "$installer"
           gh release create "$TAG" --verify-tag --draft --title "$TAG" --generate-notes \
-            "dist/release/TokenReceipt-$version-source.zip" dist/release/manifest.json{,.sig} "$installer"
+            "dist/release/TokenReceipt-$version-source.zip" "dist/release/TokenReceipt-$version-universal.zip" \
+            dist/release/manifest.json{,.sig} "$installer"
       - run: |
           node Distribution/verify.cjs
           RECEIPT_FIXTURES="$PWD/dist/release" swift test --filter localRelease
@@ -99,7 +101,7 @@ jobs:
 
   npm:
     needs: github
-    if: inputs.mode == 'github-and-npm-source'
+    if: inputs.mode == 'github-and-npm'
     runs-on: ubuntu-latest
     environment: npm-trusted-publishing
     permissions:

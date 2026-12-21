@@ -33,11 +33,9 @@ function installPackage(signing, bundleID, version, build) {
   const bin = path.join(modules, '.bin', 'token-receipt');
   assert(fs.lstatSync(bin).isSymbolicLink());
   run(bin, ['--help']);
-  const transport = JSON.stringify(path.join(__dirname, 'fixture-transport.cjs'));
-  const cli = { ...env, NODE_OPTIONS: '--require=' + transport, RECEIPT_TEST_RELEASE: out };
   const expectRefusal = (args, reason) => {
     const result = spawnSync(bin, [...args, '--no-open'], {
-      cwd: home, env: cli, encoding: 'utf8', timeout: 30000
+      cwd: home, env, encoding: 'utf8', timeout: 30000
     });
     assert.equal(result.status, 1);
     assert.match(result.stderr, reason);
@@ -45,7 +43,7 @@ function installPackage(signing, bundleID, version, build) {
   expectRefusal(['--binary'], /unavailable|指定渠道/i);
   return {
     config,
-    install: () => run(bin, ['--no-open'], { env: cli }),
+    install: () => run(bin, ['--no-open']),
     refuseDowngrade: () => expectRefusal([], /downgrade|降级/i)
   };
 }

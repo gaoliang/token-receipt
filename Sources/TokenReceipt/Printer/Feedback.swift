@@ -33,7 +33,9 @@ extension Scene {
             layer?.addSublayer(notice)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + (error ? 1.55 : 0.9)) { [weak self] in
-            if self?.messageID == id { self?.clearMessage() }
+            guard let self, self.messageID == id else { return }
+            self.clearMessage()
+            if self.owner.hasPlan { self.owner.deliverQuotaWarnings() }
         }
     }
 

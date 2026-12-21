@@ -9,6 +9,11 @@ extension Machine {
             menu.item(setup.title)
             return
         }
+        if plans[.antigravity]?.provider.origin == .live {
+            menu.item(L10n.text("移除 Antigravity", "Remove Antigravity"), "minus.circle", enabled: enabled) {
+                self.removePlan(.antigravity)
+            }
+        }
         let client = PlanTransport.antigravityClient
         if let client {
             menu.item(
@@ -55,9 +60,10 @@ extension Machine {
         prompt.addButton(withTitle: L10n.text("取消", "Cancel")).keyEquivalent = "\u{1b}"
         guard modal(prompt) == .alertFirstButtonReturn else { return }
         guard !scene.busy, !exporter.busy else { return }
-        if manualQuota {
-            ledger.reset()
-            invalidatePaper()
+        let previous = plans[.antigravity]
+        if let existing = previous, existing.manual {
+            existing.cancel()
+            if manualQuota { invalidatePaper() }
         }
         antigravitySetup = action
         let generation = ledger.generation
@@ -75,8 +81,8 @@ extension Machine {
                 alert(L10n.text("设置未完成", "Setup incomplete"), action.recovery)
                 return
             }
-            guard ledger.generation == generation, ride == nil, !scene.busy, !exporter.busy else { return }
-            selectPlan(PlanTransport.provider(.antigravity))
+            completePlanSetup(
+                PlanTransport.provider(.antigravity), replacing: previous, startedOn: generation)
         }
     }
 }

@@ -73,7 +73,8 @@ package enum Archive {
     }
 
     package static func stage(
-        _ data: Data, _ m: Manifest, _ channel: Channel, _ identity: Identity, in dir: URL
+        _ data: Data, _ m: Manifest, _ channel: Channel, _ identity: Identity, in dir: URL,
+        automaticSource: Bool = false
     ) throws -> URL {
         guard let asset = m.assets[channel.rawValue] else {
             throw ReleaseError(L10n.text("安装渠道不匹配", "The installation channel does not match."))
@@ -95,8 +96,17 @@ package enum Archive {
             guard FileManager.default.isReadableFile(atPath: script.path) else {
                 throw ReleaseError(L10n.text("源码缺少构建脚本", "The source archive is missing its build script."))
             }
-            try run("/usr/bin/xcrun", ["--find", "swift"])
-            try run("/bin/bash", [script.path, "source", source.path], timeout: 600, home: dir)
+            do {
+                try run("/usr/bin/xcrun", ["--find", "swift"])
+            } catch {
+                throw ReleaseError(
+                    L10n.text(
+                        "编译源码需要带 Swift 5.9 或以上版本的 macOS 命令行工具。原安装已保留。",
+                        "Building from source requires macOS Command Line Tools with Swift 5.9 or later. Your installation is unchanged."
+                    ))
+            }
+            let mode = automaticSource ? "source-fallback" : "source-pinned"
+            try run("/bin/bash", [script.path, mode, source.path], timeout: 600, home: dir)
         }
         let app = source.appendingPathComponent("Token Receipt.app")
         let info = try Installed.check(app, identity)

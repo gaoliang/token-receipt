@@ -4,17 +4,17 @@
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
-const https = require('node:https');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 
 const chinese = Intl.DateTimeFormat().resolvedOptions().locale.startsWith('zh');
 const text = (zh, en) => chinese ? zh : en;
 const MAX_ZIP = 16 * 1024 * 1024;
+const MAX_MANIFEST = 256 * 1024;
+const MAX_SIGNATURE = 1024;
 const APP = 'Token Receipt.app';
 const REGISTRY = 'https://registry.npmjs.org/';
-const CDN = 'release-assets.githubusercontent.com';
 const TOOL_ENV = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LANG: 'en_US.UTF-8' };
 const readJSON = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 const digest = data => crypto.createHash('sha256').update(data).digest('hex');
@@ -48,6 +48,7 @@ function identity(config) {
   assert(/^[\w-]+\/[\w-][\w.-]*$/.test(config.repository));
   assert(/^@[a-z0-9_-]+\/token-receipt$/.test(config.package));
   assert(/^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$/.test(config.bundleID));
+  assert(config.teamID === '' || (typeof config.teamID === 'string' && /^[A-Z0-9]{10}$/.test(config.teamID)));
   const key = Buffer.from(config.publicKey, 'base64');
   assert(key.length === 32 && key.toString('base64') === config.publicKey);
   return config;
@@ -55,7 +56,7 @@ function identity(config) {
 
 function verifyManifest(raw, sig, config) {
   identity(config);
-  assert(raw.length <= 262144 && sig.length <= 1024);
+  assert(raw.length <= MAX_MANIFEST && sig.length <= MAX_SIGNATURE);
   const encoded = sig.toString('utf8').replace(/\n$/, '');
   const bytes = Buffer.from(encoded, 'base64');
   assert(bytes.length === 64 && bytes.toString('base64') === encoded);
@@ -71,47 +72,16 @@ function verifyManifest(raw, sig, config) {
   assert(manifest.schema === 1 && manifest.tag === 'v' + config.version && manifest.channel === 'stable');
   assert(['source-only', 'universal-and-source'].includes(manifest.mode));
   assert.deepEqual(Object.keys(manifest.assets).sort(), manifest.mode === 'source-only' ? ['source'] : ['source', 'universal']);
+  // A missing field keeps the original Developer ID requirement. An ad-hoc
+  // binary must be explicitly authorized by the signed manifest and the app.
+  const adHoc = manifest.mode === 'universal-and-source' && config.teamID === '';
+  assert.equal(manifest.universalSigning, adHoc ? 'adhoc' : undefined,
+    text('通用版签名类型与发行配置不符。', 'The universal signing policy does not match the release.'));
   for (const [key, asset] of Object.entries(manifest.assets)) {
     assert.equal(asset.name, 'TokenReceipt-' + config.version + '-' + key + '.zip');
     assert(positive(asset.size) && asset.size <= MAX_ZIP && /^[\da-f]{64}$/.test(asset.sha256));
   }
   return manifest;
-}
-
-function allowed(url, hop = 0) {
-  return hop <= 3 && url.protocol === 'https:' && !url.port && !url.username && !url.password && !url.hash &&
-    (hop === 0 ? !url.search && url.hostname === 'github.com' : url.hostname === CDN);
-}
-
-// Redirects are validated before a new socket is opened. Never echo a signed URL.
-function download(url, max, hop = 0, deadline = Date.now() + 60000) {
-  assert(allowed(url, hop), text('拒绝未知更新地址', 'Unknown update URL.'));
-  return new Promise((resolve, reject) => {
-    const fail = () => reject(new Error(text('无法下载发行资产，请检查网络和版本', 'Download failed. Check the connection and release version.')));
-    const req = https.get(url, { agent: false, timeout: 15000 }, res => {
-      if ([301, 302, 303, 307, 308].includes(res.statusCode)) {
-        res.resume();
-        try {
-          const dest = new URL(res.headers.location, url);
-          resolve(download(dest, max, hop + 1, deadline));
-        } catch { fail(); }
-        return;
-      }
-      if (res.statusCode !== 200) { res.destroy(); fail(); return; }
-      const chunks = [];
-      let length = 0;
-      res.on('data', chunk => {
-        length += chunk.length;
-        if (length > max) { req.destroy(); fail(); } else chunks.push(chunk);
-      });
-      res.once('end', () => resolve(Buffer.concat(chunks)));
-      res.once('error', fail);
-    });
-    const timer = setTimeout(() => { req.destroy(); fail(); }, Math.max(1, deadline - Date.now()));
-    req.on('close', () => clearTimeout(timer));
-    req.on('timeout', () => { req.destroy(); fail(); });
-    req.on('error', fail);
-  });
 }
 
 function sourceFile(name) {
@@ -159,6 +129,33 @@ function verifyAsset(data, asset, channel) {
   inspectZip(data, channel);
 }
 
+function bundledFiles(manifest) {
+  return ['manifest.json', 'manifest.json.sig', ...Object.values(manifest.assets).map(asset => asset.name)];
+}
+
+function readFile(dir, name, limit) {
+  const file = path.join(dir, name);
+  const entry = fs.lstatSync(file, { throwIfNoEntry: false });
+  assert(entry?.isFile() && entry.size > 0 && entry.size <= limit,
+    text('缺少安装文件或文件无效，请重新安装 npm 包。', 'Missing or invalid installer file. Reinstall the npm package.'));
+  return fs.readFileSync(file);
+}
+
+// Validate every bundled channel before choosing one. A damaged installation
+// must fail closed even when the other ZIP is intact or the app is up to date.
+function readBundle(dir, config) {
+  const raw = readFile(dir, 'manifest.json', MAX_MANIFEST);
+  const sig = readFile(dir, 'manifest.json.sig', MAX_SIGNATURE);
+  const manifest = verifyManifest(raw, sig, config);
+  const payloads = {};
+  for (const [channel, asset] of Object.entries(manifest.assets)) {
+    const bytes = readFile(dir, asset.name, asset.size);
+    verifyAsset(bytes, asset, channel);
+    payloads[channel] = bytes;
+  }
+  return { manifest, payloads };
+}
+
 function run(binary, args, home, timeout = 30000) {
   return execFileSync(binary, args, {
     env: { ...TOOL_ENV, HOME: home, CFFIXED_USER_HOME: home, TMPDIR: home + '/' },
@@ -181,6 +178,24 @@ function sameIdentity(metadata, config) {
   }
 }
 
+function verifyUniversal(app, config, home) {
+  if (config.teamID) {
+    const requirement = 'anchor apple generic and certificate leaf[subject.OU] = "' + config.teamID +
+      '" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists';
+    run('/usr/bin/codesign', ['--verify', '--all-architectures', '-R=' + requirement, app], home);
+    run('/usr/sbin/spctl', ['--assess', '--type', 'execute', app], home);
+    return;
+  }
+  for (const arch of ['arm64', 'x86_64']) {
+    const result = spawnSync('/usr/bin/codesign', ['-dvv', '--arch', arch, app], {
+      env: { ...TOOL_ENV, HOME: home }, cwd: home, timeout: 30000, encoding: 'utf8'
+    });
+    assert(result.status === 0 && /^Signature=adhoc$/m.test(result.stderr) &&
+      /^TeamIdentifier=not set$/m.test(result.stderr),
+      text('通用版的临时签名无效。', 'Invalid ad-hoc signature on the universal app.'));
+  }
+}
+
 function verifyApp(app, config, home) {
   checkTree(app);
   const contents = path.join(app, 'Contents'), resources = path.join(contents, 'Resources');
@@ -191,87 +206,180 @@ function verifyApp(app, config, home) {
   assert(info.CFBundleIdentifier === config.bundleID && info.CFBundleExecutable === 'TokenReceipt' && info.CFBundlePackageType === 'APPL');
   assert(info.CFBundleShortVersionString === metadata.version && info.CFBundleVersion === String(metadata.build));
   assert(info.LSMinimumSystemVersion === config.minimumOS);
-  const marker = path.join(resources, 'SourceBuild.txt'), source = fs.existsSync(marker);
+  const { source, legacySource, automaticSource } = sourceMarkers(resources);
   const executable = path.join(contents, 'MacOS', 'TokenReceipt');
   fs.accessSync(executable, fs.constants.X_OK);
   const head = fs.readFileSync(executable);
   run('/usr/bin/codesign', ['--verify', '--deep', '--strict', '--all-architectures', app], home);
   if (source) {
-    assert.equal(fs.readFileSync(marker, 'utf8'), '1\n');
     assert(head.readUInt32LE(0) === 0xfeedfacf && head.readUInt32LE(4) === (process.arch === 'arm64' ? 0x100000c : 0x1000007));
   } else {
     assert(head.readUInt32BE(0) === 0xcafebabe && head.readUInt32BE(4) === 2);
     assert.deepEqual([head.readUInt32BE(8), head.readUInt32BE(28)].sort(), [0x1000007, 0x100000c]);
-    assert(/^[A-Z0-9]{10}$/.test(config.teamID));
-    const requirement = 'anchor apple generic and certificate leaf[subject.OU] = "' + config.teamID +
-      '" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists';
-    run('/usr/bin/codesign', ['--verify', '-R=' + requirement, app], home);
-    run('/usr/sbin/spctl', ['--assess', '--type', 'execute', app], home);
+    verifyUniversal(app, config, home);
   }
-  return { ...metadata, channel: source ? 'source' : 'universal', executable };
+  return { ...metadata, channel: source ? 'source' : 'universal', legacySource, automaticSource, executable };
+}
+
+function sourceMarkers(resources) {
+  const marked = name => {
+    const file = path.join(resources, name);
+    if (!fs.existsSync(file)) return false;
+    assert.equal(fs.readFileSync(file, 'utf8'), '1\n');
+    return true;
+  };
+  const source = marked('SourceBuild.txt');
+  const legacySource = marked('LegacySource.txt');
+  const automaticSource = marked('AutomaticSource.txt');
+  assert(!legacySource || source);
+  assert(!automaticSource || (source && !legacySource));
+  return { source, legacySource, automaticSource };
+}
+
+function markedSource(app) {
+  return app?.channel === 'source' && (app.legacySource || app.automaticSource);
+}
+
+function pinnedSource(old) {
+  // The first two releases offered no choice, even on an unmarked source app.
+  return old?.channel === 'source' && !markedSource(old) && !['0.0.1', '0.0.2'].includes(old.version);
 }
 
 function choose(manifest, old, requested) {
-  const channel = requested || old?.channel || (manifest.mode === 'source-only' ? 'source' : 'universal');
+  const preferred = manifest.assets.universal && !pinnedSource(old) ? 'universal' : 'source';
+  const channel = requested || preferred;
   assert(manifest.assets[channel], text('此版本没有指定渠道，未更改当前安装', 'The requested channel is unavailable. The current app is unchanged.'));
   if (old) {
     const delta = compare(manifest.version, old.version);
     assert(delta >= 0 && (delta ? manifest.build > old.build : manifest.build === old.build), text('拒绝降级', 'Downgrade refused.'));
-    if (!delta && old.channel === channel) return null;
+    // A working automatic source install retries the binary on the next release.
+    if (!delta && !requested && old.automaticSource) return null;
+    const pin = requested === 'source' && markedSource(old);
+    if (!delta && old.channel === channel && !pin) return null;
   }
   return channel;
 }
 
-async function stage(config, get, dir, old, requested) {
-  const base = 'https://github.com/' + config.repository + '/releases/download/v' + config.version + '/';
-  const raw = await get(new URL(base + 'manifest.json'), 262144);
-  const signature = await get(new URL(base + 'manifest.json.sig'), 1024);
-  const manifest = verifyManifest(raw, signature, config);
-  const channel = choose(manifest, old, requested);
-  if (!channel) return null;
-  const asset = manifest.assets[channel], zip = path.join(dir, 'payload.zip'), tree = path.join(dir, 'tree');
-  const data = await get(new URL(base + asset.name), asset.size);
-  verifyAsset(data, asset, channel);
-  fs.writeFileSync(zip, data, { flag: 'wx', mode: 0o600 });
+function compileSource(tree, dir, mode, execute = run) {
+  try {
+    execute('/usr/bin/xcrun', ['--find', 'swift'], dir);
+  } catch (error) {
+    if (error.code && error.code !== 'ENOENT') throw error;
+    throw new Error(text(
+      '未找到 Swift。请安装带有 Swift 5.9 或更高版本的 Xcode 命令行工具（xcode-select --install），再重试。',
+      'Swift was not found. Install the Xcode Command Line Tools with Swift 5.9 or later (xcode-select --install), then retry.'));
+  }
+  try {
+    execute('/bin/bash', [path.join(tree, 'Scripts', 'build-local.sh'), mode, tree], dir, 600000);
+  } catch {
+    throw new Error(text(
+      '源码编译失败。请检查 Swift 版本（需 5.9 或更高版本）与可用磁盘空间，再重试。',
+      'Source build failed. Check your Swift version (5.9 or later) and available disk space, then retry.'));
+  }
+}
+
+function prepare(config, payloads, root, mode) {
+  // Never reuse an extracted tree across the binary and source attempts.
+  const dir = fs.mkdtempSync(path.join(root, 'candidate-'));
+  const channel = mode === 'universal' ? 'universal' : 'source';
+  const zip = path.join(dir, 'payload.zip'), tree = path.join(dir, 'tree');
+  fs.writeFileSync(zip, payloads[channel], { flag: 'wx', mode: 0o600 });
   run('/usr/bin/ditto', ['-x', '-k', zip, tree], dir);
   checkTree(tree);
   if (channel === 'source') {
     const metadata = readJSON(path.join(tree, 'Release.json'));
     sameIdentity(metadata, config);
     assert(metadata.version === config.version && metadata.build === config.build);
-    console.log(text('正在本机编译源码，需要 Swift 5.9+ 和 macOS 命令行工具。', 'Building locally. Swift 5.9+ and the macOS command line tools are required.'));
-    run('/usr/bin/xcrun', ['--find', 'swift'], dir);
-    run('/bin/bash', [path.join(tree, 'Scripts', 'build-local.sh'), 'source', tree], dir, 600000);
+    console.log(mode === 'source-fallback'
+      ? text('通用版不可用，将尝试本机编译。', 'The universal app is unavailable. Trying a local build.')
+      : text('正在从已验证的内置源码编译。', 'Building the verified, bundled source.'));
+    compileSource(tree, dir, mode);
   }
   const next = verifyApp(path.join(tree, APP), config, dir);
   assert(next.version === config.version && next.build === config.build && next.channel === channel);
+  assert(!next.legacySource && next.automaticSource === (mode === 'source-fallback'),
+    text('安装包的来源标记异常。', 'Unexpected app build markers.'));
   return next;
+}
+
+function stage(config, packageDir, dir, old, requested) {
+  const { manifest, payloads } = readBundle(packageDir, config);
+  return prepareInstall(config, manifest, old, requested, mode => prepare(config, payloads, dir, mode));
+}
+
+function prepareInstall(config, manifest, old, requested, build) {
+  const channel = choose(manifest, old, requested);
+  if (!channel) return null;
+  const sourceMode = requested === 'source' || pinnedSource(old) ? 'source-pinned' : 'source-fallback';
+  const next = build(channel === 'universal' ? 'universal' : sourceMode);
+  const automatic = !requested && channel === 'universal' && config.teamID === '' &&
+    manifest.universalSigning === 'adhoc' && manifest.assets.source;
+  return { ...next, fallback: automatic ? () => build('source-fallback') : null };
+}
+
+function installerArguments(options, old, next) {
+  const argv = ['--install-verified'];
+  if (options.noOpen) argv.push('--no-open');
+  const pin = options.requested === 'source' && markedSource(old) && next.channel === 'source' &&
+    !markedSource(next) && old.version === next.version && old.build === next.build;
+  if (old && (old.channel !== next.channel || pin)) argv.push('--switch-channel');
+  return argv;
+}
+
+// Darwin can return Mach-O errors that libuv exposes only as negative errno.
+const executableErrors = new Set(['ENOEXEC', 'EBADEXEC', 'EBADARCH', 'EBADMACHO']);
+const machErrors = new Set([-85, -86, -88]); // EBADEXEC, EBADARCH, EBADMACHO
+const EX_UNAVAILABLE = 69; // Native helper completed rollback after failed handoff.
+
+function cannotLaunch(error, executable, noOpen) {
+  if (error.signal) return false;
+  if (error.status != null) return error.status === EX_UNAVAILABLE && !error.code && !noOpen;
+  if (error.path !== executable || error.syscall !== 'spawnSync ' + executable) return false;
+  return executableErrors.has(error.code) || (machErrors.has(error.errno) &&
+    (error.code === 'UNKNOWN' || error.code === 'Unknown system error ' + error.errno));
+}
+
+function install(next, old, options, execute = execFileSync) {
+  const launch = candidate => execute(candidate.executable, installerArguments(options, old, candidate), {
+    env: { ...TOOL_ENV, HOME: os.homedir() }, stdio: 'inherit'
+  });
+  try {
+    launch(next);
+    return true;
+  } catch (error) {
+    // Only the candidate process is inside this catch. Errors from signature
+    // checks, extraction, and source compilation can never trigger a retry.
+    if (!next.fallback || !cannotLaunch(error, next.executable, options.noOpen)) throw error;
+    if (old?.channel === 'source' && old.version === next.version && old.build === next.build) return false;
+  }
+  launch(next.fallback());
+  return true;
 }
 
 async function main(args) {
   const options = parse(args);
   if (options.help) {
-    return console.log('token-receipt [--build | --binary] [--no-open]\nmacOS 13+ · Node.js 24.x\n' +
-      text('默认使用现有渠道。首次从源码安装需要 Swift 5.9+ 和命令行工具。',
-        'Keeps your current channel. Source installs require Swift 5.9+ and the command line tools.'));
+    return console.log('token-receipt [--build] [--no-open]\nmacOS 13+ · Node.js 24.x\n' +
+      text('优先使用内置通用版。无法启动时自动尝试编译，需要 Swift 5.9+ 和命令行工具。--build 指定持续使用源码。',
+        'Tries the universal app first. A local build requires Swift 5.9+ and the command line tools. Use --build to stay on source builds.'));
   }
   assert(process.platform === 'darwin' && parseInt(os.release(), 10) >= 22 && ['arm64', 'x64'].includes(process.arch),
     text('需要 macOS 13 或更高版本。', 'macOS 13 or later is required.'));
   assert(+process.versions.node.split('.')[0] === 24, text('请使用 Node 24.x', 'Use Node.js 24.x.'));
   const pkg = readJSON(path.join(__dirname, 'package.json'));
   const config = identity({ ...pkg.receipt, version: pkg.version, package: pkg.name,
-    publicKey: fs.readFileSync(path.join(__dirname, 'UpdateKey.txt'), 'utf8').trim() });
+    publicKey: readFile(__dirname, 'UpdateKey.txt', 128).toString('utf8').trim() });
   const target = path.join(os.homedir(), 'Applications', APP);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'token-receipt-'));
   fs.chmodSync(dir, 0o700);
   try {
     const old = fs.lstatSync(target, { throwIfNoEntry: false }) ? verifyApp(target, config, dir) : null;
-    const next = await stage(config, download, dir, old, options.requested);
+    const next = stage(config, __dirname, dir, old, options.requested);
     if (!next) return console.log(text('已安装相同版本。', 'This version is already installed.'));
-    const argv = ['--install-verified'];
-    if (options.noOpen) argv.push('--no-open');
-    if (options.requested) argv.push('--switch-channel');
-    execFileSync(next.executable, argv, { env: { ...TOOL_ENV, HOME: os.homedir() }, stdio: 'inherit' });
+    if (!install(next, old, options)) {
+      return console.log(text('通用版无法启动，已保留同版本源码应用。',
+        'The universal app could not start. Your existing source build of this version was kept.'));
+    }
     console.log(options.noOpen
       ? text('安装与校验完成，未启动。', 'Installed and verified. The app was left closed.')
       : text('已安装并启动 Token 小票。', 'Installed and opened Token Receipt.'));
@@ -280,8 +388,8 @@ async function main(args) {
   }
 }
 
-module.exports = { parse, compare, identity, version, verifyManifest, verifyAsset, inspectZip, allowed, choose,
-  stage, download, sourceFile, digest, REGISTRY, MAX_ZIP };
+module.exports = { parse, compare, identity, version, verifyManifest, verifyAsset, inspectZip, choose, installerArguments,
+  sourceMarkers, compileSource, prepareInstall, install, stage, readBundle, bundledFiles, sourceFile, digest, REGISTRY, MAX_ZIP };
 if (require.main === module) main(process.argv.slice(2)).catch(error => {
   console.error(error.code === 'ERR_ASSERTION' && error.generatedMessage
     ? text('安装校验失败。请检查参数、渠道和发行配置。', 'Installation failed. Check the options, channel and release settings.')

@@ -8,6 +8,9 @@ import ReleaseKit
     unowned let machine: Machine
     let config: Identity?
     let channel: Channel
+    let policy: UpdatePolicy
+    private var pendingMigration = false
+    private(set) var installingChannel: Channel?
     var available: Manifest?
     var checking = false
     var installing = false
@@ -29,14 +32,28 @@ import ReleaseKit
         {
             config = info
             channel = trust.1
+            let pinned = channel == .source && !Installed.usesAutomaticSource(app.bundleURL)
+            policy = pinned || !info.teamID.isEmpty ? .fixed(channel) : .automatic
+            // The two original clients always compile. After their handoff,
+            // try the same signed release once, without another version prompt.
+            pendingMigration =
+                policy == .automatic && channel == .source
+                && Installed.isLegacySource(app.bundleURL) && args.contains("--handoff")
         } else {
             config = nil
             channel = .source
+            policy = .fixed(.source)
         }
     }
 
     func due() {
         guard config != nil, machine.prefs.auto, !checking, !installing else { return }
+        if pendingMigration {
+            guard readiness(automatic: true) == .proceed else { return }
+            pendingMigration = false
+            check(auto: true, migrate: true)
+            return
+        }
         let previous = machine.prefsStore.object(forKey: "lastCheck") as? Date ?? .distantPast
         if Date().timeIntervalSince(previous) >= 86400 { check(auto: true) }
     }
@@ -48,6 +65,7 @@ import ReleaseKit
         id = UUID()
         checking = false
         installing = false
+        installingChannel = nil
     }
 
     func client(_ config: Identity) throws -> ReleaseClient {
@@ -66,14 +84,14 @@ import ReleaseKit
         #endif
     }
 
-    func check(auto: Bool) {
+    func check(auto: Bool, migrate: Bool = false) {
         guard let config, !checking, !installing else { return }
         if !auto, let available {
             install(available, auto: false)
             return
         }
         #if !RECEIPT_INTEGRATION
-            machine.prefsStore.set(Date(), forKey: "lastCheck")
+            if !migrate { machine.prefsStore.set(Date(), forKey: "lastCheck") }
         #endif
         automatic = auto
         checking = true
@@ -81,7 +99,15 @@ import ReleaseKit
         id = token
         work = Task {
             do {
-                let m = try await client(config).latest(channel)
+                let client = try client(config)
+                if migrate {
+                    let release = try await client.currentUniversal()
+                    guard token == id else { return }
+                    checking = false
+                    install(release, auto: true)
+                    return
+                }
+                let m = try await client.latest(policy.required)
                 guard token == id else { return }
                 checking = false
                 available = m
@@ -133,9 +159,24 @@ import ReleaseKit
         let token = UUID()
         id = token
         work = Task {
-            defer { if id == token { installing = false } }
+            defer {
+                if id == token {
+                    installing = false
+                    installingChannel = nil
+                }
+            }
             do {
-                try await stageAndInstall(m, config, auto: auto, token: token)
+                let preferred = policy.preferred(for: m)
+                do {
+                    try await stageAndInstall(m, config, mode: preferred, auto: auto, token: token)
+                } catch {
+                    guard id == token,
+                        policy.shouldBuild(
+                            after: error, trying: preferred, current: config.version, release: m)
+                    else { throw error }
+                    automatic = auto
+                    try await stageAndInstall(m, config, mode: .source, auto: auto, token: token)
+                }
                 NSApp.terminate(nil)
             } catch is CancellationError {} catch {
                 if !auto && token == id { report(L10n.text("未能安装更新", "Unable to install the update"), error) }
@@ -145,21 +186,22 @@ import ReleaseKit
 
     /// Leave the temporary directory's scope before asking AppKit to exit.
     private func stageAndInstall(
-        _ manifest: Manifest, _ identity: Identity, auto: Bool, token: UUID
+        _ manifest: Manifest, _ identity: Identity, mode: Channel, auto: Bool, token: UUID
     ) async throws {
         let target = Bundle.main.bundleURL
         guard target.lastPathComponent == "Token Receipt.app" else {
             throw ReleaseError(
                 L10n.text("请先将应用放入可写的应用程序目录", "Move the app to a writable Applications folder first."))
         }
+        installingChannel = mode
         try await waitForIdle(auto)
-        let mode = channel
+        let automaticSource = mode == .source && policy == .automatic
         let bytes = try await client(identity).download(manifest, mode)
         try Task.checkCancellation()
         let scratch = try privateDirectory(in: FileManager.default.temporaryDirectory)
         defer { try? FileManager.default.removeItem(at: scratch) }
         let candidate = try await Task.detached(priority: .utility) {
-            try Archive.stage(bytes, manifest, mode, identity, in: scratch)
+            try Archive.stage(bytes, manifest, mode, identity, in: scratch, automaticSource: automaticSource)
         }.value
         try await waitForIdle(auto)
         guard id == token else { throw CancellationError() }
@@ -180,8 +222,10 @@ import ReleaseKit
             machine.status.button?.isEnabled = wasEnabled
             machine.panel.ignoresMouseEvents = ignoredEvents
         }
+        let switchChannel = policy == .automatic && installingChannel != channel
         try await Task.detached(priority: .userInitiated) {
-            try Installer.replace(candidate, target, identity, launch: { try handoff($0) })
+            try Installer.replace(
+                candidate, target, identity, allowSwitch: switchChannel, launch: { try handoff($0) })
         }.value
     }
 }
@@ -210,7 +254,7 @@ extension Machine {
         if updates.checking { title = L10n.text("正在检查更新…", "Checking for updates…") }
         if updates.installing {
             title =
-                updates.channel == .source
+                updates.installingChannel == .source
                 ? L10n.text("正在编译更新…", "Building update…")
                 : L10n.text("正在安装更新…", "Installing update…")
         }

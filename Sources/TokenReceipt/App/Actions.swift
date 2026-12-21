@@ -19,9 +19,7 @@ extension Machine {
         ledger.clock = MockClock(initialClock)
         ledger.configure(initial, initialClock, prefs.plan)
         restoreRide()
-        if ride == nil, !testing, let source = startupSource() {
-            ledger.select(source, at: initialClock)
-        }
+        if ride == nil, !testing { restorePlans() }
         since = ledger.now
         updateStatus()
         if !ledger.scenario.fault
@@ -189,15 +187,19 @@ extension Machine {
 
     func change(_ scenario: Scenario, _ at: Date? = nil) {
         guard ride == nil, !finishing, !scene.busy, !exporter.busy else { return }
-        if hasPlan { prefsStore.removeObject(forKey: "planSource") }
+        let leavingPlans = hasPlan
+        if leavingPlans {
+            plans.clear()
+            rememberPlans()
+        }
         retryTask?.cancel()
-        fetching = false
+        fetchingLedger = false
         pendingSnapshot = nil
         sample = false
         interact()
         let old = ledger.scope
         ledger.configure(scenario, at ?? initialClock, prefs.plan)
-        if old != ledger.scope || at != nil || ledger.valid == nil {
+        if leavingPlans || old != ledger.scope || at != nil || ledger.valid == nil {
             invalidatePaper()
         }
         if scenario.fault {
@@ -221,7 +223,7 @@ extension Machine {
                         prefs.roll))
             }
         } else {
-            fetching = true
+            fetchingLedger = true
             latest = nil
             let loading = Paper(.loading, prefs.items, prefs.roll)
             scene.load(loading)
@@ -229,7 +231,7 @@ extension Machine {
             retryTask = Task {
                 do { try await pause(0.82) } catch { return }
                 guard generation == ledger.generation else { return }
-                fetching = false
+                fetchingLedger = false
                 guard visible, scene.paper?.id == loading.id else { return }
                 scene.load(
                     Paper(
@@ -247,7 +249,7 @@ extension Machine {
         }
         ledger.generation = UUID()
         ledger.scenario = Scenario(rawValue: ledger.scope.localAccountKey) ?? .standard
-        fetching = false
+        fetchingLedger = false
         refresh(.manual)
     }
 
@@ -276,7 +278,7 @@ extension Machine {
         let wasVisible = visible
         let prior = scene.paper?.id
         if why == .manual {
-            fetching = true
+            fetchingLedger = true
             scene.tips()
         }
         var fields = prefs.fields
@@ -286,18 +288,21 @@ extension Machine {
         if why != .poll || dailyDue || (visible && scene.paper != nil) { fields = Set(Field.allCases) }
         if fields.isEmpty { return }
         Task {
+            guard !hasPlan, key == demoLedger.generation else { return }
             defer {
                 if key == ledger.generation && why == .manual {
-                    fetching = false
+                    fetchingLedger = false
                     scene.tips()
                 }
             }
             do {
-                var result = try await ledger.fetch(fields)
+                var result = try await demoLedger.fetch(fields)
                 guard key == ledger.generation else { return }
                 let commit = why != .startup
                 var reason = reminders.evaluate(result, prefs.plan, since, commit: false)
-                if reason != nil && !result.complete { result = try await ledger.fetch(Set(Field.allCases)) }
+                if reason != nil && !result.complete {
+                    result = try await demoLedger.fetch(Set(Field.allCases))
+                }
                 guard key == ledger.generation else { return }
                 latest = result
                 updateStatus()
@@ -343,6 +348,7 @@ extension Machine {
     }
 
     func settled() {
+        defer { if hasPlan { deliverQuotaWarnings() } }
         if hasPlan, visible, scene.state == .resting, planFailure != nil, scene.paper?.body.printable == true
         {
             scene.load(planErrorPaper(), feed: false)
@@ -353,7 +359,9 @@ extension Machine {
             !scene.head.editing, !exporter.busy, menuDepth == 0, dialogDepth == 0
         else { return }
         pendingSnapshot = nil
-        if case .daily(let old, _) = p.body, old.revision != s.revision || old.windows != s.windows {
+        if case .daily(let old, _) = p.body,
+            hasPlan ? old != s : old.revision != s.revision || old.windows != s.windows
+        {
             scene.load(rebuild(p, using: s), feed: false)
         }
     }

@@ -3,6 +3,17 @@ import Foundation
 import Localizations
 
 package enum Installed {
+    /// Only the source command embedded in 0.0.1 and 0.0.2 writes this marker.
+    package static func isLegacySource(_ app: URL) -> Bool {
+        let marker = app.appendingPathComponent("Contents/Resources/LegacySource.txt")
+        return (try? Data(contentsOf: marker)) == Data("1\n".utf8)
+    }
+
+    package static func usesAutomaticSource(_ app: URL) -> Bool {
+        let marker = app.appendingPathComponent("Contents/Resources/AutomaticSource.txt")
+        return isLegacySource(app) || (try? Data(contentsOf: marker)) == Data("1\n".utf8)
+    }
+
     static func architectures(_ file: URL) throws -> Set<UInt32> {
         let bytes = [UInt8](try Data(contentsOf: file, options: .mappedIfSafe).prefix(4096))
         guard bytes.count >= 32 else {
@@ -52,9 +63,29 @@ package enum Installed {
                     L10n.text("源码标记或架构不符", "The source build marker or architecture does not match."))
             }
         } else {
+            guard arch == [0x0100_000c, 0x0100_0007] else {
+                throw ReleaseError(L10n.text("缺少通用架构", "Both CPU architectures are required."))
+            }
+            try verifyUniversal(app, teamID: trusted.teamID)
+        }
+        return (info, source ? .source : .universal)
+    }
+
+    private static func verifyUniversal(_ app: URL, teamID: String) throws {
+        // Ed25519 authenticates the ZIP before extraction. Check both code
+        // seals separately. A pinned Developer ID never falls back to ad hoc.
+        if teamID.isEmpty {
+            for cpu in ["arm64", "x86_64"] {
+                let report = try run("/usr/bin/codesign", ["-dvv", "--arch", cpu, app.path], capture: true)
+                let lines = report.split(separator: "\n")
+                guard lines.contains("Signature=adhoc"), lines.contains("TeamIdentifier=not set") else {
+                    throw ReleaseError(L10n.text("本地签名不符", "Unexpected ad-hoc signature."))
+                }
+            }
+        } else {
             let detail = try run("/usr/bin/codesign", ["-dv", "--verbose=4", app.path], capture: true)
-            guard arch == [0x0100_000c, 0x0100_0007], !trusted.teamID.isEmpty,
-                detail.contains("TeamIdentifier=" + trusted.teamID + "\n"),
+            guard
+                detail.contains("TeamIdentifier=" + teamID + "\n"),
                 detail.contains("Authority=Developer ID Application:")
             else {
                 throw ReleaseError(
@@ -63,7 +94,6 @@ package enum Installed {
             }
             try run("/usr/sbin/spctl", ["--assess", "--type", "execute", app.path])
         }
-        return (info, source ? .source : .universal)
     }
 }
 
@@ -133,7 +163,10 @@ package enum Installer {
         if current != nil {
             let (old, channel) = try Installed.check(target, identity)
             previous = old.version
-            let switching = allowSwitch && channel != nextChannel
+            let pinningSource =
+                channel == .source && nextChannel == .source
+                && Installed.usesAutomaticSource(target) && !Installed.usesAutomaticSource(candidate)
+            let switching = allowSwitch && (channel != nextChannel || pinningSource)
             guard channel == nextChannel || switching,
                 (Version(next.version)! > Version(old.version)! && next.build > old.build)
                     || (switching && old.version == next.version && old.build == next.build)
@@ -179,7 +212,8 @@ package enum Installer {
             }
             retain = false
             throw ReleaseError(
-                L10n.text("启动失败，安装已回滚", "Startup failed. The previous installation was restored."))
+                L10n.text("启动失败，安装已回滚", "Startup failed. The previous installation was restored."),
+                reason: .launchRolledBack)
         }
     }
 }
