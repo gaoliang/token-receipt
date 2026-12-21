@@ -58,10 +58,10 @@ struct Geometry: Equatable {
         else { return nil }
         let recent = (prefs["recent-apps"] as? [Any])?.count ?? 0
         let n = Double(apps.count + recent + stacks.count + 2) + 0.38 * (recent > 0 ? 2 : 1)
-        let a = edge == 0 ? full.width : area.height
+        let span = Double(edge == 0 ? full.width : area.height)
         let e = min(11, 0.17 * thickness)
-        let pitch = min(max(10, 1.13 * (prefs["tilesize"] as? Double ?? 48)), (a - 2 * e) / n)
-        let distance = max(e, (a - n * pitch) / 2) + (Double(stacks.count - index) + 0.5) * pitch
+        let pitch = min(max(10, 1.13 * (prefs["tilesize"] as? Double ?? 48)), (span - 2 * e) / n)
+        let distance = max(e, (span - n * pitch) / 2) + (Double(stacks.count - index) + 0.5) * pitch
         return edge == 0
             ? pt(full.maxX - distance, full.minY + thickness / 2)
             : pt(edge == 1 ? full.minX + thickness / 2 : full.maxX - thickness / 2, area.minY + distance)

@@ -26,8 +26,9 @@ extension Scene {
             notice.alignmentMode = .center
             notice.foregroundColor = NSColor.white.cgColor
             notice.backgroundColor = color(0x1c1915, 0.88).cgColor
-            let w = min(331.0, ceil((s as NSString).size(withAttributes: [.font: font]).width) + 26)
-            notice.frame = boxRect(195 - w / 2, head.slot + 9, w, error ? 31 : 22)
+            let measured = (s as NSString).size(withAttributes: [.font: font]).width
+            let width = min(331.0, ceil(Double(measured)) + 26)
+            notice.frame = boxRect(195 - width / 2, head.slot + 9, width, error ? 31 : 22)
             notice.cornerRadius = 11
             layer?.addSublayer(notice)
         }
