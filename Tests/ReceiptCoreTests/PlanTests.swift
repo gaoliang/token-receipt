@@ -114,7 +114,10 @@ func planExamplesDoNotInventBillingHistory(_ plan: PlanID) async throws {
 }
 
 @Test func invalidIsDifferentFromUnavailable() async {
-    for text in [#"{}"#, #"{"token_pass":{"remaining":"-1"}}"#, #"{"token_pass":{"remaining":"3.2usd"}}"#] {
+    for text in [
+        #"{}"#, #"{"token_pass":{}}"#, #"{"token_pass":{"remaining":"-1"}}"#,
+        #"{"token_pass":{"remaining":"3.2usd"}}"#,
+    ] {
         await #expect(throws: PlanError.invalid) { try await snapshot(.vercel, text) }
     }
     await #expect(throws: PlanError.invalid) {
@@ -160,4 +163,30 @@ func planExamplesDoNotInventBillingHistory(_ plan: PlanID) async throws {
     await #expect(throws: PlanError.invalid) {
         try await snapshot(.codex, "[\(single),\(single)]", origin: .file)
     }
+}
+
+@Test func importSelectsBeforeDecodingProviderSpecificFields() async throws {
+    let other =
+        #"{"provider":"other","usage":{"primary":{"usedPercent":null}},"rateLimits":{"primary":{"usedPercent":1}}}"#
+    let malformed =
+        #"{"provider":"codex","usage":{"primary":{"usedPercent":null}},"rateLimits":{"primary":{"usedPercent":1}}}"#
+    let chosen =
+        #"{"provider":"codex","usage":{"primary":{"usedPercent":10},"secondary":{"usedPercent":42}}}"#
+    let report = try await snapshot(.codex, "[\(other),\(chosen)]", origin: .file)
+    #expect(report.focus?.fraction == 0.42)
+    #expect(Set(report.windows.map(\.title)).count == 2)
+    for input in [other, malformed, "[\(chosen),\(malformed)]"] {
+        await #expect(throws: PlanError.invalid) { try await snapshot(.codex, input, origin: .file) }
+    }
+}
+
+@Test func weeklyLimitsRemainValidUntilTheirOwnReset() async throws {
+    let report = try await snapshot(
+        .antigravity,
+        """
+        {"groups":[{"name":"Weekly","buckets":[{"window":"7d","remaining_fraction":0.8,"reset_time":"2030-01-01T00:00:00Z"}]}]}
+        """)
+    let reset = try #require(report.focus?.resetsAt)
+    #expect(report.valid(report.scope, golden.addingTimeInterval(86400)))
+    #expect(!report.valid(report.scope, reset))
 }

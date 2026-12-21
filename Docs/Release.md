@@ -1,6 +1,6 @@
 # 发行和升级
 
-正式 npm 包为 `@gaoliangim/token-receipt`，签名资产托管在 [GitHub Releases](https://github.com/gaoliang/token-receipt/releases)。开发版和演示模式禁用自动更新。
+npm 包名为 `@gaoliangim/token-receipt`。[GitHub Releases](https://github.com/gaoliang/token-receipt/releases) 同时提供签名源码和可由 npm 直接安装的 `token-receipt-<版本>.tgz`。从 0.0.2 开始，应用优先查询 npm 的 latest。仅在注册表返回 404 时才查询同一仓库的最新正式 Release。两条路径都验证相同的清单签名和源码摘要。0.0.1 只查询 npm，可用新版 tgz 手动升级。开发版和演示模式禁用自动更新。
 
 ## 在本地验证
 
@@ -37,6 +37,13 @@ Scripts/test-npm-update.sh
 通用版由有授权的 macOS 签名机另行运行 `Scripts/package.sh --universal`，需要 `DEVELOPER_ID`、`NOTARY_PROFILE` 和同样的签名环境。脚本合并 arm64 与 x86_64，使用 Developer ID 签名、提交公证、装订并重新解压校验。此命令会向 Apple 提交应用。当前手动工作流只发布源码渠道。
 
 ## 安装和恢复
+
+发行后，可在保留两个版本归档的工作目录执行以下检查。测试使用当前版本的更新客户端、上一版本的身份文件和真实的公共服务，核对远端签名、源码内容以及已是最新版时的行为。
+
+```sh
+RECEIPT_PUBLIC_PREVIOUS="$PWD/dist/v0.0.1/fixture.json" \
+  RECEIPT_FIXTURES="$PWD/dist/v0.0.2" swift test --filter publicUpgrade
+```
 
 安装器支持 `--help`、`--build`、`--binary` 和 `--no-open`。两个渠道开关互斥，首次安装优先已公证的通用版。只有已签名清单明确声明源码独占时，才默认转为本机编译。已有安装沿用原渠道，切换需显式指定。终端安装要求 Node 24.x，应用运行和更新只使用 macOS 系统组件，源码渠道还需要 Swift 5.9+ 工具链。
 

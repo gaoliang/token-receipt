@@ -15,7 +15,7 @@ const unpack = (tool, ...args) => execFileSync('/usr/bin/' + tool, args, { maxBu
 const list = bytes => bytes.toString().trim().split('\n').sort();
 const config = JSON.parse(read('fixture.json'));
 const manifest = verifyManifest(read('manifest.json'), read('manifest.json.sig'), config);
-const releaseHosts = new Set(['github.com', 'registry.npmjs.org', 'release-assets.githubusercontent.com']);
+const releaseHosts = new Set(['github.com', 'api.github.com', 'registry.npmjs.org', 'release-assets.githubusercontent.com']);
 const setupGuide = 'https://antigravity.google/docs/install/?tab=cli';
 const creditEndpoint = 'https://ai-gateway.vercel.sh/v1/credits';
 

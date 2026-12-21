@@ -11,11 +11,11 @@ A native macOS menu bar printer for Codex, Antigravity and Vercel Token Pass. Se
 macOS 13+ · Node.js 24.x · Xcode Command Line Tools with Swift 5.9+
 
 ```sh
-npm install --global @gaoliangim/token-receipt@latest
+npm install --global https://github.com/gaoliang/token-receipt/releases/download/v0.0.2/token-receipt-0.0.2.tgz
 token-receipt
 ```
 
-The npm package installs the command. Run it to verify the signed source release, build locally and open `~/Applications/Token Receipt.app`. No npm lifecycle scripts. The app checks for updates daily by default. Turn that off or check manually in the gear menu.
+The GitHub release includes the npm installer for `@gaoliangim/token-receipt`. Run `token-receipt` to verify the signed source release, build locally and open `~/Applications/Token Receipt.app`. No npm lifecycle scripts. The app checks for updates daily by default. Turn that off or check manually in the gear menu.
 
 首发提供签名源码包。运行安装命令后会在本机编译，首次构建需要一些时间。右键菜单栏笑脸或点击齿轮，在「订阅与套餐」中连接一个来源，在「语言」中选择跟随系统、简体中文或 English。首次启动使用演示账本。可在菜单中关闭每日更新检查或手动更新。
 

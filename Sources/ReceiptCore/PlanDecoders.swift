@@ -53,7 +53,7 @@ extension UsageSnapshot {
             let imported = try CodexBarReport.match(data, provider: source, decoder: decoder)
         {
             windows = try imported.windows()
-            reportedAt = imported.usage?.updatedAt?.date
+            reportedAt = imported.updatedAt?.date
             return
         }
         switch source {
@@ -212,6 +212,16 @@ private struct Gateway: Decodable {
         let resetsAt: Timestamp?
         let window: Window?
 
+        private enum CodingKeys: CodingKey { case remaining, resetsAt, window }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            window = try values.decodeIfPresent(Window.self, forKey: .window)
+            guard values.contains(.remaining) || window != nil else { throw PlanError.invalid }
+            remaining = try values.decodeIfPresent(Quantity.self, forKey: .remaining)
+            resetsAt = try values.decodeIfPresent(Timestamp.self, forKey: .resetsAt)
+        }
+
         struct Window: Decodable {
             let limit, used: Quantity
             let startedAt, resetsAt: Timestamp?
@@ -239,12 +249,9 @@ private struct Gateway: Decodable {
 /// Offline interoperability with CodexBar's JSON command. Only decode usage
 /// fields. Account identity, cookies and provider-specific extras stay out.
 private struct CodexBarReport: Decodable {
-    let provider: String
-    let usage: Usage?
-    struct Usage: Decodable {
-        let primary, secondary, tertiary: Limit?
-        let updatedAt: Timestamp?
-    }
+    let primary, secondary, tertiary: Limit?
+    let updatedAt: Timestamp?
+
     struct Limit: Decodable {
         let usedPercent: Quantity
         let windowMinutes: Int?
@@ -252,34 +259,41 @@ private struct CodexBarReport: Decodable {
     }
 
     static func match(_ data: Data, provider: PlanID, decoder: JSONDecoder) throws -> Self? {
-        let reports: [Self]
-        if let array = try? decoder.decode([Self].self, from: data) {
+        // Select the account before decoding its usage. Other providers can
+        // have incompatible schemas, even in an otherwise valid export.
+        typealias Record = [String: Any]
+        let document = try JSONSerialization.jsonObject(with: data)
+        let reports: [Record]
+        if let array = document as? [Record] {
             reports = array
-        } else if let single = try? decoder.decode(Self.self, from: data) {
+        } else if let single = document as? Record, single["provider"] != nil {
             reports = [single]
         } else {
             return nil
         }
-        let matches = reports.filter { $0.provider.lowercased() == provider.rawValue }
+        let matches = reports.filter { ($0["provider"] as? String)?.lowercased() == provider.rawValue }
         // Choosing an arbitrary account would attribute its quota to another one.
-        guard matches.count == 1, let selected = matches.first else { throw PlanError.invalid }
-        return selected
+        guard matches.count == 1, let usage = matches.first?["usage"] as? Record else {
+            throw PlanError.invalid
+        }
+        return try decoder.decode(Self.self, from: JSONSerialization.data(withJSONObject: usage))
     }
 
     func windows() throws -> [UsageWindow] {
-        guard let usage else { throw PlanError.invalid }
-        let limits = [
-            ("primary", usage.primary), ("secondary", usage.secondary), ("tertiary", usage.tertiary),
-        ]
-        return try limits.compactMap { name, limit in
+        let limits = [("primary", primary), ("secondary", secondary), ("tertiary", tertiary)]
+        let intervals = limits.compactMap { $0.1?.windowMinutes }
+        return try limits.enumerated().compactMap { index, entry in
+            let (name, limit) = entry
             guard let limit else { return nil }
             guard limit.usedPercent.amount <= 100, (limit.windowMinutes ?? 1) > 0 else {
                 throw PlanError.invalid
             }
+            let unique =
+                limit.windowMinutes.map { minutes in intervals.filter { $0 == minutes }.count == 1 } ?? false
             return UsageWindow(
                 id: name, kind: .rolling, resetsAt: limit.resetsAt?.date,
                 fractionUsed: limit.usedPercent.amount / 100,
-                descriptor: .interval(minutes: limit.windowMinutes, group: nil))
+                descriptor: .interval(minutes: limit.windowMinutes, group: unique ? nil : "#\(index + 1)"))
         }
     }
 }

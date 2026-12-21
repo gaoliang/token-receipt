@@ -277,7 +277,9 @@ package struct UsageSnapshot: Sendable, Codable, Equatable {
 
     package func valid(_ key: Scope, _ now: Date) -> Bool {
         if origin == .file { return scope == key }
-        return scope == key && now >= at && calendar(tz).isDate(at, inSameDayAs: now)
+        // Only daily statements expire at local midnight. A live allowance
+        // can span several days and has its own reset boundary.
+        return scope == key && now >= at && (origin == .live || calendar(tz).isDate(at, inSameDayAs: now))
             && windows.filter { $0.valid(at) }.allSatisfy { $0.valid(now) }
     }
     package static var example: Self { try! MockProvider().read(Query(Scope(), golden)) }

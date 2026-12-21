@@ -32,6 +32,65 @@ private struct LocalRelease: ReleaseTransport {
     }
 }
 
+private struct Lookup: ReleaseTransport {
+    let registry: String?
+    let github: String
+
+    func data(_ url: URL, limit: Int) async throws -> Data {
+        switch url.host {
+        case "registry.npmjs.org":
+            guard let registry else { throw RegistryError.packageNotFound }
+            return Data(registry.utf8)
+        case "api.github.com":
+            guard url.path.hasSuffix("/releases/latest") else { throw URLError(.badURL) }
+            return Data(github.utf8)
+        default: throw URLError(.unsupportedURL)
+        }
+    }
+}
+
+@Test func githubDiscoveryOnlyForUnpublishedPackages() async throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    let config = try Identity.read(root.appendingPathComponent("Release.json"))
+    let stable = #"{"tag_name":"v1.2.3","draft":false,"prerelease":false}"#
+    let npm = #"{"name":"\#(config.package)","version":"1.2.1"}"#
+    let published = ReleaseClient(config, Lookup(registry: npm, github: stable))
+    #expect(try await published.publishedVersion() == Version("1.2.1"))
+    let pending = ReleaseClient(config, Lookup(registry: nil, github: stable))
+    #expect(try await pending.publishedVersion() == Version("1.2.3"))
+    let invalid = ReleaseClient(
+        config, Lookup(registry: #"{"name":"other","version":"1.2.1"}"#, github: stable))
+    await #expect(throws: ReleaseError.self) { try await invalid.publishedVersion() }
+    for rejected in [
+        #"{"tag_name":"v1.2.3","draft":true,"prerelease":false}"#,
+        #"{"tag_name":"v1.2.3","draft":false,"prerelease":true}"#,
+        #"{"tag_name":"v1.2.3/other","draft":false,"prerelease":false}"#,
+    ] {
+        let client = ReleaseClient(config, Lookup(registry: nil, github: rejected))
+        await #expect(throws: ReleaseError.self) { try await client.publishedVersion() }
+    }
+}
+
+/// A network check run after publication, never during an ordinary test run.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["RECEIPT_PUBLIC_PREVIOUS"] != nil))
+func publicUpgrade() async throws {
+    let env = ProcessInfo.processInfo.environment
+    let previous = URL(fileURLWithPath: try #require(env["RECEIPT_PUBLIC_PREVIOUS"]))
+    let release = URL(fileURLWithPath: try #require(env["RECEIPT_FIXTURES"]))
+    let installed = try Identity.read(previous)
+    let expected = try Identity.read(release.appendingPathComponent("fixture.json"))
+    let client = ReleaseClient(installed)
+    let found = try await client.latest(.source)
+    let manifest = try #require(found)
+    #expect(manifest.version == expected.version && manifest.build == expected.build)
+    let asset = try #require(manifest.assets["source"])
+    let remote = try await client.download(manifest, .source)
+    let local = try Data(contentsOf: release.appendingPathComponent(asset.name))
+    #expect(remote == local)
+    #expect(try await ReleaseClient(expected).latest(.source) == nil)
+}
+
 @Test func handoffSignals() throws {
     let shell = URL(fileURLWithPath: "/bin/sh")
     try handoff(shell, arguments: ["-c", "printf R; exec /bin/sleep 0.5"])

@@ -46,10 +46,14 @@ async function verify() {
   const manifest = cli.verifyManifest(read('manifest.json'), read('manifest.json.sig'), config);
   for (const [channel, asset] of Object.entries(manifest.assets)) cli.verifyAsset(read(asset.name), asset, channel);
   if (args.includes('--public')) {
-    for (const asset of ['manifest.json', 'manifest.json.sig', ...Object.values(manifest.assets).map(a => a.name)]) {
-      const url = new URL('https://github.com/' + config.repository + '/releases/download/v' + config.version + '/' + asset);
-      const remote = await afterPublication(() => cli.download(url, read(asset).length));
-      assert(remote.equals(read(asset)), '远端资产与候选文件不符');
+    const base = 'https://github.com/' + config.repository + '/releases/download/v' + config.version + '/';
+    const files = ['manifest.json', 'manifest.json.sig', ...Object.values(manifest.assets).map(a => a.name)];
+    const assets = new Map(files.map(file => [file, file]));
+    assets.set('token-receipt-' + config.version + '.tgz', 'candidate.tgz');
+    for (const [name, local] of assets) {
+      const expected = read(local);
+      const remote = await afterPublication(() => cli.download(new URL(base + name), expected.length));
+      assert(remote.equals(expected), 'Unexpected contents in release asset ' + name);
     }
   }
   if (args.includes('--registry')) {

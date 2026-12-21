@@ -81,7 +81,11 @@ jobs:
           test "$TAG" = "v$(plutil -extract version raw Release.json)"
           test "$(gh repo view --json visibility -q .visibility)" = PUBLIC
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
-          gh release create "$TAG" --verify-tag --draft --title "$TAG" --generate-notes dist/release/*.zip dist/release/manifest.json{,.sig}
+          version=${TAG#v}
+          installer="dist/release/token-receipt-$version.tgz"
+          cp dist/release/candidate.tgz "$installer"
+          gh release create "$TAG" --verify-tag --draft --title "$TAG" --generate-notes \
+            "dist/release/TokenReceipt-$version-source.zip" dist/release/manifest.json{,.sig} "$installer"
       - run: |
           node Distribution/verify.cjs
           RECEIPT_FIXTURES="$PWD/dist/release" swift test --filter localRelease

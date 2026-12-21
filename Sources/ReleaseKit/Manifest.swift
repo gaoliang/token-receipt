@@ -135,12 +135,16 @@ package protocol ReleaseTransport: Sendable {
     func data(_ url: URL, limit: Int) async throws -> Data
 }
 
+enum RegistryError: Error { case packageNotFound }
+
 package final class PublicTransport: NSObject, ReleaseTransport, URLSessionTaskDelegate, @unchecked Sendable {
     package override init() { super.init() }
 
     package static func allowed(_ u: URL, hop: Int = 0) -> Bool {
         let hosts =
-            hop == 0 ? ["registry.npmjs.org", "github.com"] : ["release-assets.githubusercontent.com"]
+            hop == 0
+            ? ["registry.npmjs.org", "github.com", "api.github.com"]
+            : ["release-assets.githubusercontent.com"]
         return hop <= 3 && u.scheme == "https" && hosts.contains(u.host ?? "")
             && (u.port == nil || u.port == 443) && u.user == nil && u.password == nil && u.fragment == nil
             && (hop > 0 || u.query == nil)
@@ -173,10 +177,12 @@ package final class PublicTransport: NSObject, ReleaseTransport, URLSessionTaskD
         c.timeoutIntervalForResource = 60
         let session = URLSession(configuration: c, delegate: self, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
-        let (bytes, res) = try await session.bytes(from: url)
+        var request = URLRequest(url: url)
+        request.setValue("TokenReceipt", forHTTPHeaderField: "User-Agent")
+        let (bytes, res) = try await session.bytes(for: request)
         guard let response = res as? HTTPURLResponse, response.statusCode == 200 else {
             if (res as? HTTPURLResponse)?.statusCode == 404 && url.host == "registry.npmjs.org" {
-                throw ReleaseError(L10n.text("更新源暂无新版本", "The update service has no published version yet."))
+                throw RegistryError.packageNotFound
             }
             throw ReleaseError(
                 L10n.text(
@@ -209,25 +215,53 @@ package struct ReleaseClient: Sendable {
                 + asset)!
     }
 
-    package func latest(_ channel: Channel) async throws -> Manifest? {
+    /// A signed GitHub release can be available before the first npm publish.
+    /// Never use a network failure or invalid registry response as a fallback.
+    func publishedVersion() async throws -> Version {
         struct Metadata: Decodable { let name: String, version: String }
+        struct GitHubRelease: Decodable { let tagName: String, draft: Bool, prerelease: Bool }
+        let invalid = ReleaseError(L10n.text("版本来源无效", "The version metadata is invalid."))
         guard identity.valid,
             let url = URL(
                 string: "https://registry.npmjs.org/"
                     + identity.package.replacingOccurrences(of: "/", with: "%2F") + "/latest")
         else { throw ReleaseError(L10n.text("缺少公开更新配置", "Public updates have not been configured.")) }
-        let raw = try await transport.data(url, limit: 262144)
-        guard raw.count <= 262144 else {
-            throw ReleaseError(L10n.text("版本说明过大", "The version metadata exceeds the size limit."))
+        let limit = 262144
+        let decoder = JSONDecoder()
+        let raw: Data
+        do {
+            raw = try await transport.data(url, limit: limit)
+        } catch RegistryError.packageNotFound {
+            guard
+                let github = URL(
+                    string: "https://api.github.com/repos/" + identity.repository + "/releases/latest")
+            else { throw invalid }
+            let data = try await transport.data(github, limit: limit)
+            guard data.count <= limit else { throw invalid }
+            decoder.keyDecodingStrategy = .convertFromSnakeCase
+            let release = try decoder.decode(GitHubRelease.self, from: data)
+            guard !release.draft, !release.prerelease, release.tagName.hasPrefix("v"),
+                let version = Version(String(release.tagName.dropFirst()))
+            else { throw invalid }
+            return version
         }
-        let m = try JSONDecoder().decode(Metadata.self, from: raw)
-        guard m.name == identity.package, let version = Version(m.version),
-            let local = Version(identity.version)
-        else { throw ReleaseError(L10n.text("版本来源无效", "The version metadata is invalid.")) }
+        guard raw.count <= limit else { throw invalid }
+        let metadata = try decoder.decode(Metadata.self, from: raw)
+        guard metadata.name == identity.package, let version = Version(metadata.version) else {
+            throw invalid
+        }
+        return version
+    }
+
+    package func latest(_ channel: Channel) async throws -> Manifest? {
+        let version = try await publishedVersion()
+        guard let local = Version(identity.version) else {
+            throw ReleaseError(L10n.text("本地版本无效", "The local version is invalid."))
+        }
         if version <= local { return nil }
-        let bytes = try await transport.data(endpoint(m.version, "manifest.json"), limit: 262144)
-        let sig = try await transport.data(endpoint(m.version, "manifest.json.sig"), limit: 1024)
-        let manifest = try Manifest.verify(bytes, sig, identity: identity, expected: m.version)
+        let bytes = try await transport.data(endpoint(version.description, "manifest.json"), limit: 262144)
+        let sig = try await transport.data(endpoint(version.description, "manifest.json.sig"), limit: 1024)
+        let manifest = try Manifest.verify(bytes, sig, identity: identity, expected: version.description)
         guard manifest.assets[channel.rawValue] != nil else {
             throw ReleaseError(
                 L10n.text(

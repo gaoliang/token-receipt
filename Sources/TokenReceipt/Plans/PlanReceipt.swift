@@ -49,8 +49,7 @@ extension Pen {
             label += "\n" + summary
         }
         dash(layout.foot)
-        let zone = snapshot.tz.abbreviation(for: snapshot.at) ?? snapshot.zoneID
-        let note = L10n.text("重置时间", "Reset times") + " · " + zone
+        let note = L10n.text("重置时间", "Reset times") + " · " + snapshot.zoneID
         text(note, 24, layout.foot + 18, 11.5, .medium, .left, 171, ink, true)
         label += "\n" + note
         if options.contains(.footer) {
