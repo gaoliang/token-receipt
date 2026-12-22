@@ -22,6 +22,7 @@ header, nav, .brand, .actions, footer, .release, .plate, .bank, .skins, #samples
 header, footer, .plate, .bank { justify-content: space-between }
 header { height: 98px; border-bottom: 1px solid var(--line) }
 .brand { gap: 9px; font-weight: 790; letter-spacing: -.046em; font-size: 22px }
+.brand small { color: var(--muted); font-size: .68em; letter-spacing: -.03em; font-weight: 540; padding-left: 10px; border-left: 1px solid var(--line) }
 .brand img { margin-left: -6px }
 nav { gap: clamp(20px, 3.5vw, 44px); font-size: 15px; font-weight: 560 }
 nav a:hover, footer a:hover, .release:hover { color: #bf3804 }
@@ -73,6 +74,17 @@ em { font-style: normal; color: var(--orange) }
   transform-origin: 50% 0; background: transparent; touch-action: none; cursor: grab;
   filter: drop-shadow(7px 14px 9px #5b190c50) drop-shadow(1px 2px 1px #74260438);
 }
+#other { position: absolute; top: 12.6%; left: 6%; width: 34%; display: none; transform: rotate(-6deg); filter: drop-shadow(5px 8px 6px #55200142) }
+#other img { display: block; width: 100%; height: auto }
+.pair #other { display: block }
+.pair .machine { width: 61%; left: 33%; top: 12% }
+#inspect { margin-left: 1em; color: var(--ink); text-decoration: underline; text-underline-offset: 3px }
+#reader { position: fixed; inset: 0; max-height: 93dvh; padding: 0 1vw 20px; border: none; background: transparent; color: white; overscroll-behavior: contain }
+#reader::backdrop { background: #161511df; backdrop-filter: blur(8px) }
+#reader form { position: sticky; top: 0; text-align: right; z-index: 1 }
+#reader form button { background: var(--ink); padding: 9px 20px; border-radius: 24px; font-weight: 600 }
+#sheets { display: flex; justify-content: center; align-items: flex-start; flex-wrap: wrap; gap: 5px }
+#sheets img { width: min(90vw, 442px); height: auto }
 .machine:has(#paper.long) {width: 47.5%; left: 25.35%}
 #paper img { display: block; width: 100%; height: auto; user-select: none; -webkit-user-drag: none }
 #paper::after { content: ""; position: absolute; left: .7%; right: .7%; top: 0; height: 12%; background: linear-gradient(#160f06bb, #44321b46 30%, transparent); opacity: var(--pressure, 1); pointer-events: none }
@@ -144,6 +156,7 @@ footer .mono { color: #64645e }
   .wrap { width: min(90vw, 544px) }
   header { height: 72px }
   .brand { font-size: 18px; gap: 5px }
+  .brand small { display: none }
   .brand img { width: 40px; height: 40px; margin-left: -4px }
   nav { gap: 18px; font-size: 14px }
   nav a:not(.repo) { display: none }

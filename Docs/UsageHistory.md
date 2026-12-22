@@ -81,7 +81,7 @@
 
 | Agent | 实际模型 | 计费来源 | 本机记录 |
 | --- | --- | --- | ---: |
-| Codex | GPT-5.4 | ChatGPT Plus | 400k |
+| Codex | GPT-5.4 | ChatGPT Pro | 400k |
 | Codex | GLM 5.3 | Vercel Token Pass | 180k |
 | Codex | GLM 5.3 | Vercel 按量 | 40k |
 | OpenCode | GLM 5.3 | Vercel Token Pass | 140k |

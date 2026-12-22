@@ -17,7 +17,7 @@
 </head>
 <body id="top">
   <header class="wrap">
-    <a class="brand" href="#top"><img src="assets/icon.png" width="52" height="52" alt="">Token Receipt</a>
+    <a class="brand" href="#top"><img src="assets/icon.png" width="52" height="52" alt=""><span data-en="Token Receipt">Token 小票</span><small data-en="Token 小票">Token Receipt</small></a>
     <nav>
       <a href="#install" data-en="Install">安装</a>
       <a href="#faq" data-en="FAQ">常见问题</a>
@@ -38,11 +38,12 @@
         <p class="compat mono" data-en="OPEN SOURCE   /   macOS 13+   /   Apple silicon & Intel">免费开源  ·  macOS 13+  ·  Apple 芯片与 Intel</p>
       </div>
       <div class="station" id="demo">
-        <div class="panel">
+        <div class="panel pair">
           <div class="plate mono"><span>TR—01</span><span data-en="Interactive sample">可交互样机</span><button id="sound" aria-pressed="false"><span data-en="Sound">音效</span> <b>OFF</b></button></div>
+          <button id="other" aria-label="查看订阅和近七日账户统计"><img src="assets/week-zh.webp" alt="" width="760" height="1684" draggable="false"></button>
           <div class="machine">
             <div class="slot">
-              <button id="paper" aria-label="向下拉撕票，点按切换样票"><img src="assets/agents-zh.webp" width="760" height="858" alt="" draggable="false"></button>
+              <button id="paper" aria-label="向下拉撕票，点按切换样票"><img src="assets/rich-zh.webp" width="760" height="1085" alt="" draggable="false"></button>
             </div>
             <img id="head" src="assets/ivory-zh.webp" alt="" width="960" height="244" draggable="false">
             <button class="hotspot help" aria-label="使用说明"></button>
@@ -54,8 +55,8 @@
           <div class="bank">
             <div id="samples" aria-label="样票">
               <button data-ticket="plans" aria-pressed="false" data-en="Plans">订阅</button>
-              <button data-ticket="agents" aria-pressed="true" data-en="Agents">模型</button>
-              <button data-ticket="chart" aria-pressed="false" data-en="Hours">时段</button>
+              <button data-ticket="rich" aria-pressed="true" data-en="Pair">双票</button>
+              <button data-ticket="agents" aria-pressed="false" data-en="Models">模型</button>
               <button data-ticket="meter" aria-pressed="false" data-en="Meter">打表</button>
             </div>
             <div class="skins">
@@ -65,7 +66,11 @@
             </div>
           </div>
         </div>
-        <div class="hint"><span>↓</span> <span data-en="Pull down to tear. Tap to switch samples.">下拉撕票，点一下换张样票</span></div>
+        <div class="hint"><span>↓</span> <span data-en="Pull down to tear. Tap to switch.">下拉撕票，点按换票</span><button id="inspect" data-en="View details">放大看票</button></div>
+        <dialog id="reader">
+          <form method="dialog"><button data-en="Close ×">关闭 ×</button></form>
+          <div id="sheets"></div>
+        </dialog>
         <div class="sr" aria-live="polite" id="announce"></div>
       </div>
     </section>
@@ -115,7 +120,7 @@
     </section>
   </main>
   <footer class="wrap">
-    <a class="brand" href="#top"><img src="assets/icon.png" width="36" height="36" alt="">Token Receipt</a>
+    <a class="brand" href="#top"><img src="assets/icon.png" width="36" height="36" alt=""><span data-en="Token Receipt">Token 小票</span><small data-en="Token 小票">Token Receipt</small></a>
     <span class="mono">MIT · BY GAOLIANG</span>
     <a href="https://github.com/gaoliang/token-receipt" data-en="View source on GitHub ↗">在 GitHub 查看源码 ↗</a>
   </footer>

@@ -1,4 +1,4 @@
-# Token Receipt · Token 小票
+# Token 小票 · Token Receipt
 
 A native macOS menu bar printer for ChatGPT, Antigravity and Vercel Token Pass. Track remaining allowances and optionally break down local Codex and DeepSeek Harness (dsh) usage by agent, model or gateway. Available in English and Simplified Chinese.
 
@@ -40,7 +40,11 @@ npm 包包含通用版、源码和独立的 Ed25519 签名清单。通用版使�
 
 Press **Connect** to select plans. Opt into Codex or dsh under **Agents & Models** to print today's local totals and model details. Use the gear or `⌘,` for settings. Click to copy, pull down to tear. Right-click to switch between Overview and individual plans.
 
-![首启引导与多订阅样票，使用演示数据](Showcase/FirstRun.png)
+| 订阅额度和账户近七日趋势 | Agent、模型、网关与今日分时 |
+| --- | --- |
+| [![ChatGPT Pro、Antigravity 和 Vercel Token Pass 示例](Site/assets/week-zh.webp)](Site/assets/week-zh.webp) | [![Codex 和 dsh 的模型用量示例](Site/assets/rich-zh.webp)](Site/assets/rich-zh.webp) |
+
+以上均为演示数据。左边显示账户余额和可用的账户统计，右边是这台 Mac 上的用量。两张票的数字不应相加。[查看首次接入引导](Showcase/FirstRun.png)。
 
 <a id="update"></a>
 ## 更新 · Updates

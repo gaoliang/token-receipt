@@ -11,7 +11,7 @@ extension PlanProvider {
             switch plan {
             case .codex:
                 payload = """
-                    {"result":{"rateLimits":{"planType":"plus",
+                    {"result":{"rateLimits":{"planType":"pro",
                      "primary":{"usedPercent":76,"windowDurationMins":300,"resetsAt":\(Int(shortReset.timeIntervalSince1970))},
                      "secondary":{"usedPercent":32,"windowDurationMins":10080,"resetsAt":\(Int(weeklyReset.timeIntervalSince1970))},
                      "credits":{"hasCredits":true,"balance":"15.00"}}}}

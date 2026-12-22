@@ -8,7 +8,7 @@ const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 const sounds = {feed: new Audio('assets/feed.wav'), tear: new Audio('assets/tear.wav')};
 const strings = all('[data-en]').map(node => [node, node.textContent]);
 const labels = [
-  ['#paper', 'Pull down to tear or tap for the next sample'],
+  ['#other', 'Show plan balances and the last seven days'], ['#paper', 'Pull down to tear or tap for the next sample'],
   ['.help', 'Help'], ['.refresh', 'Next sample'], ['.skin', 'Change printer color'],
   ['.print', 'Reprint'], ['.meter', 'Trip receipt'], ['#samples', 'Samples'],
   ['[data-color="ivory"]', 'Porcelain'], ['[data-color="metal"]', 'Graphite'], ['[data-color="sea"]', 'Seafoam'],
@@ -16,7 +16,7 @@ const labels = [
 
 let english = false;
 let audible = false;
-let selected = 'agents';
+let selected = 'rich';
 let skin = 'ivory';
 let generation = 0;
 let drag;
@@ -63,6 +63,8 @@ async function print(name) {
   sheet.width = image.naturalWidth;
   sheet.height = image.naturalHeight;
   paper.classList.toggle('long', name === 'plans');
+  $('.panel').classList.toggle('pair', name === 'rich');
+  $('#other img').src = asset('week');
   for (const button of samples) {
     const current = button.dataset.ticket === name;
     button.ariaPressed = String(current);
@@ -91,6 +93,24 @@ function language(en) {
   setSkin(skin);
   print(selected);
 }
+
+$('#other').onclick = () => $('#inspect').click();
+$('#inspect').onclick = () => {
+  const details = {rich: ['week', 'rich'], agents: ['agents', 'chart']};
+  const tickets = details[selected] ?? [selected];
+  const previews = tickets.map(ticket => {
+    const image = new Image();
+    image.src = asset(ticket);
+    image.alt = local('演示小票', 'Sample receipt');
+    return image;
+  });
+  $('#sheets').replaceChildren(...previews);
+  $('#reader').showModal();
+  $('#reader').scrollTop = 0;
+};
+$('#reader').onclick = event => {
+  if (event.target === $('#reader')) $('#reader').close();
+};
 
 $('#language').onclick = () => language(!english);
 $('.help').onclick = () => { location.hash = 'faq'; };
