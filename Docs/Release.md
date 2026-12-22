@@ -63,3 +63,9 @@ RECEIPT_PUBLIC_PREVIOUS="$PWD/dist/v0.0.4/fixture.json" \
 安装器支持 `--help`、`--build`、`--binary` 和 `--no-open`。两个渠道开关互斥。日常安装和升级无需指定渠道。终端安装要求 Node 24.x，应用运行和更新只使用 macOS 系统组件，源码渠道还需要 Swift 5.9+ 工具链。
 
 两端先验证原始清单签名和固定发行身份，再校验资产长度、SHA-256 和归档路径。安装前核对目标身份，使用同目录锁、所有权标记和同卷原子交换。旧进程等新进程发回就绪字节，再检查 250 毫秒存活状态。10 秒超时、错误信号或启动即退出会触发回滚。目录或标记不匹配时保留备份供人工检查。`--no-open` 只校验安装，交接成功后的崩溃不在自动回滚范围内。
+
+## 官网
+
+[产品官网](https://receipt.gaoliang.me/) 的 HTML、样票、音效和样机交互都在 `Site/`。无构建依赖，预览时仅启动这个目录的静态 HTTP 服务。桌面和移动端分别检查语言切换、四种样票、不同机身、撕票和安装命令。
+
+GitHub Pages 从 `gh-pages` 根目录发布，仅包含 `Site/` 的文件。合并官网修改后在最新的 main 上运行 `git subtree push --prefix Site origin gh-pages`。保留 `Site/CNAME` 与 `.nojekyll`，确认线上 TLS 证书和页面内容。应用和 npm 的官网入口来自 `Release.json` 的 `website` 字段，帮助和反馈指向 `help` 指定的 GitHub 项目。
