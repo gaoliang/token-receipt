@@ -136,8 +136,9 @@ struct AgentEventDecoder {
                 guard let inputTokens, let outputTokens else {
                     return totalTokens.flatMap { $0 >= 0 ? $0 : nil }
                 }
+                let parts: [Int64] = [inputTokens, outputTokens, cacheReadTokens ?? 0, cacheWriteTokens ?? 0]
                 var count: Int64 = 0
-                for part in [inputTokens, outputTokens, cacheReadTokens ?? 0, cacheWriteTokens ?? 0] {
+                for part in parts {
                     guard part >= 0, part <= Int64.max - count else { return nil }
                     count += part
                 }
