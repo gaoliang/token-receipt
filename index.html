@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Token 小票 · Token Receipt for Mac</title>
+  <meta name="description" content="一台住在 Mac 菜单栏的小票机。查看 ChatGPT、Antigravity、Vercel Token Pass 剩余额度和 Codex、dsh 的模型用量。开源、原生、可撕。">
+  <meta name="theme-color" content="#f7f6f1">
+  <link rel="canonical" href="https://receipt.gaoliang.me/">
+  <link rel="icon" href="assets/icon.png">
+  <meta property="og:title" content="Token Receipt · 大模型，开小票。">
+  <meta property="og:description" content="Your AI usage, on a tear-off receipt. A native, open-source menu bar app for Mac.">
+  <meta property="og:image" content="https://receipt.gaoliang.me/assets/share.jpg">
+  <meta property="og:url" content="https://receipt.gaoliang.me/">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="site.js"></script>
+</head>
+<body id="top">
+  <header class="wrap">
+    <a class="brand" href="#top"><img src="assets/icon.png" width="52" height="52" alt="">Token Receipt</a>
+    <nav>
+      <a href="#install" data-en="Install">安装</a>
+      <a href="#faq" data-en="FAQ">常见问题</a>
+      <a href="https://github.com/gaoliang/token-receipt" class="repo">GitHub <span>↗</span></a>
+      <button id="language" aria-label="Switch to English">EN</button>
+    </nav>
+  </header>
+  <main>
+    <section class="hero wrap">
+      <div class="intro">
+        <a class="release mono" href="https://github.com/gaoliang/token-receipt/releases/latest"><i></i> macOS <b> / </b><span data-en="Release notes ↗">更新记录 ↗</span></a>
+        <h1><span data-en="Big models.">大模型，</span><br><span data-en="Little receipts">开小票</span><em data-en=".">。</em></h1>
+        <p class="lead" data-en="A tiny printer for your Mac menu bar. Check plan balances, see where your tokens went, then pull to tear.">Mac 菜单栏里的热敏小票机。查订阅余额，看 Token 去向。看完，顺手撕一张。</p>
+        <div class="actions">
+          <a class="primary" href="#install"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span data-en="Install for Mac">安装到 Mac</span></a>
+          <a class="secondary" href="https://github.com/gaoliang/token-receipt"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3.1 6.4 7 1-5 5 .9 7-6-3.2-6.1 3.2 1.2-7-5.2-5 7-1Z"/></svg><span data-en="Star on GitHub">GitHub 加星</span></a>
+        </div>
+        <p class="compat mono" data-en="OPEN SOURCE   /   macOS 13+   /   Apple silicon & Intel">免费开源  ·  macOS 13+  ·  Apple 芯片与 Intel</p>
+      </div>
+      <div class="station" id="demo">
+        <div class="panel">
+          <div class="plate mono"><span>TR—01</span><span data-en="Interactive sample">可交互样机</span><button id="sound" aria-pressed="false"><span data-en="Sound">音效</span> <b>OFF</b></button></div>
+          <div class="machine">
+            <div class="slot">
+              <button id="paper" aria-label="向下拉撕票，点按切换样票"><img src="assets/agents-zh.webp" width="760" height="858" alt="" draggable="false"></button>
+            </div>
+            <img id="head" src="assets/ivory-zh.webp" alt="" width="960" height="244" draggable="false">
+            <button class="hotspot help" aria-label="使用说明"></button>
+            <button class="hotspot refresh" aria-label="换一张样票"></button>
+            <button class="hotspot skin" aria-label="切换机身颜色"></button>
+            <button class="hotspot print" aria-label="补打"></button>
+            <button class="hotspot meter" aria-label="行程小票"></button>
+          </div>
+          <div class="bank">
+            <div id="samples" aria-label="样票">
+              <button data-ticket="plans" aria-pressed="false" data-en="Plans">订阅</button>
+              <button data-ticket="agents" aria-pressed="true" data-en="Agents">模型</button>
+              <button data-ticket="chart" aria-pressed="false" data-en="Hours">时段</button>
+              <button data-ticket="meter" aria-pressed="false" data-en="Meter">打表</button>
+            </div>
+            <div class="skins">
+              <button data-color="ivory" aria-pressed="true" aria-label="陶瓷白"></button>
+              <button data-color="metal" aria-pressed="false" aria-label="石墨金属"></button>
+              <button data-color="sea" aria-pressed="false" aria-label="海盐青"></button>
+            </div>
+          </div>
+        </div>
+        <div class="hint"><span>↓</span> <span data-en="Pull down to tear. Tap to switch samples.">下拉撕票，点一下换张样票</span></div>
+        <div class="sr" aria-live="polite" id="announce"></div>
+      </div>
+    </section>
+    <section class="notes wrap" aria-label="Features">
+      <article>
+        <div class="mono"><b>01</b> / PLANS</div>
+        <h2 data-en="What’s left?">还剩多少？</h2>
+        <p data-en="Check ChatGPT, Antigravity and Vercel Token Pass side by side. Gemini and Claude / GPT each get their own bars and reset times.">ChatGPT、Antigravity 和 Vercel Token Pass 同票查看。Gemini 和 Claude / GPT 分开印，重置时间一目了然。</p>
+      </article>
+      <article>
+        <div class="mono"><b>02</b> / TOKENS</div>
+        <h2 data-en="Where did it go?">谁用掉的？</h2>
+        <p data-en="Opt into local Codex and dsh sessions. Group by agent, model or gateway. Enable an hourly chart to spot busy periods.">按需开启 Codex 和 dsh 的本机会话统计。按 Agent、模型或网关分组，打开小时图，看看哪个时段最忙。</p>
+      </article>
+      <article>
+        <div class="mono"><b>03</b> / METER</div>
+        <h2 data-en="How was the trip?">这趟用了多少？</h2>
+        <p data-en="Press the yellow flag to start the meter. Finish for a ticket showing elapsed time and changes to your plan balances. Other activity may be included.">点黄牌开始打表，结束时印一张行程票。对照时长和各订阅的起止余额，账户读数可能包含同期活动。</p>
+      </article>
+    </section>
+    <section class="setup" id="install">
+      <div class="wrap setup-grid">
+        <div>
+          <div class="mono"><i></i> INSTALL &nbsp; / &nbsp; macOS</div>
+          <h2 data-en="Your first receipt.">打印第一张。</h2>
+          <p><span data-en="On macOS 13 or later, install ">在 macOS 13 或更高版本上，准备好 </span><a href="https://nodejs.org/en/download">Node.js 24.x</a><span data-en=". Paste this command into Terminal.">，打开「终端」粘贴命令。</span></p>
+          <div class="command"><code>npx -y --registry=https://registry.npmjs.org/ @gaoliangim/token-receipt@latest</code>
+            <button id="copy" data-en="Copy">复制命令</button>
+          </div>
+          <small data-en="The Universal app is ad-hoc signed and not notarized by Apple. Some security policies can prevent launch.">默认安装通用版，无需 Xcode。采用 ad-hoc 签名，未经 Apple 公证，部分系统策略可能阻止启动。</small>
+        </div>
+        <ol>
+          <li><h3 data-en="Find the smile in your menu bar.">在菜单栏找到笑脸</h3><p data-en="The app opens after installation. You can also launch Token Receipt from Spotlight.">安装好会自动打开。也可以在 Spotlight 搜索 Token Receipt。</p></li>
+          <li><h3 data-en="Press the orange Connect key.">按橙色「接入」键</h3><p data-en="Pick a plan or opt into agent sessions. You can change charts anytime in Settings.">选一个订阅，或开启 Agent 会话统计。在齿轮里随时调整来源和图表。</p></li>
+          <li><h3 data-en="Click to copy. Pull down to tear.">点一下复制，下拉撕票</h3><p data-en="Tearing a receipt copies the image and saves it to Downloads by default.">默认撕下的小票会复制到剪贴板，同时保存到「下载」。</p></li>
+        </ol>
+      </div>
+    </section>
+    <section class="wrap faq" id="faq">
+      <h2 data-en="Good to know.">常见问题</h2>
+      <div>
+        <details><summary data-en="How do I connect a plan?">各个订阅怎么接入？</summary><p data-en="ChatGPT uses your existing Codex sign-in. Antigravity guides you through the official agy setup and refreshes on demand. For Vercel, enter an AI Gateway key in the Mac app.">ChatGPT 复用 Codex 登录。Antigravity 按提示接入官方 agy，之后按需刷新。Vercel Token Pass 在应用里粘贴 AI Gateway 密钥。本页样机只用演示数据。</p></details>
+        <details><summary data-en="Does the app read my chats?">会读取我的对话吗？</summary><p data-en="Plan checks do not open session logs. Local session counting is off by default. When enabled it extracts usage metadata on your Mac without saving or uploading prompts or replies.">只查订阅额度不会打开会话日志。会话统计默认关闭，开启后在这台 Mac 解析会话里的用量字段，不保存或上传对话原文。</p></details>
+        <details><summary data-en="Are token counts the same as charges?">Token 用量等于实际扣费吗？</summary><p data-en="Plans show remaining balances. Agent and model totals reflect local usage and may overlap. A gateway name alone cannot identify which plan paid for a request.">订阅看余额，Agent 和模型看本机会话用量。模型明细已包含在工具合计里。仅凭网关名称无法确认 Token Pass 是否为某次请求扣费。</p></details>
+        <details><summary data-en="How do updates work?">如何更新和反馈？</summary><p><span data-en="Look for the orange arrow in the menu bar. Open the receipt to update and restart. You can also check manually in General. ">看到菜单栏的橙色箭头，打开小票，点机身上方的按钮更新并重启。也能在「通用」里手动检查。</span> <a href="https://github.com/gaoliang/token-receipt/issues" data-en="Send feedback ↗">提交反馈 ↗</a></p></details>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="#top"><img src="assets/icon.png" width="36" height="36" alt="">Token Receipt</a>
+    <span class="mono">MIT · BY GAOLIANG</span>
+    <a href="https://github.com/gaoliang/token-receipt" data-en="View source on GitHub ↗">在 GitHub 查看源码 ↗</a>
+  </footer>
+</body>
+</html>
