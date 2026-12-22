@@ -20,6 +20,9 @@ const releaseHosts = new Set(['github.com', 'api.github.com', 'registry.npmjs.or
 const setupGuide = 'https://antigravity.google/docs/install/?tab=cli';
 const creditEndpoint = 'https://ai-gateway.vercel.sh/v1/credits';
 
+const binaryConfig = 'Token Receipt.app/Contents/Resources/Release.json';
+const metadataFiles = new Set(['fixture.json', 'Release.json', 'package/package.json', binaryConfig]);
+
 function inspect(name, data) {
   assert(!data.includes(base), 'Build path in ' + name);
   const text = data.toString('latin1');
@@ -33,7 +36,7 @@ function inspect(name, data) {
   for (const [url, host] of content.matchAll(/https?:\/\/([\w.-]+)[^\s"'`<>]*/g)) {
     const isRelease = name.startsWith('Sources/ReleaseKit/') || name.startsWith('package/');
     const isProvider = name.startsWith('Sources/TokenReceipt/Plans/') || name.startsWith('Sources/ReceiptCore/');
-    const projectPage = ['fixture.json', 'Release.json', 'package/package.json'].includes(name) &&
+    const projectPage = metadataFiles.has(name) &&
       url.startsWith('https://') && (url === config.help || url === config.website);
     assert((isRelease && releaseHosts.has(host)) || (isProvider && (url === creditEndpoint || url === setupGuide)) || projectPage,
       'Unexpected host in ' + name);
@@ -56,6 +59,7 @@ for (const file of pkg) {
 }
 if (manifest.assets.universal) {
   const binary = path.join(dir, manifest.assets.universal.name);
+  assert.deepEqual(JSON.parse(unpack('unzip', '-p', binary, binaryConfig)), config);
   for (const file of list(unpack('unzip', '-Z1', binary))) {
     if (!file.endsWith('/')) inspect(file, unpack('unzip', '-p', binary, file));
   }
