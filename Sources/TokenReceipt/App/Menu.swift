@@ -1,6 +1,5 @@
 import AppKit
 import ReceiptCore
-import ServiceManagement
 
 @MainActor final class Command: NSMenuItem {
     private let handler: () -> Void
@@ -79,11 +78,9 @@ extension Machine {
             && scene.paper?.body.printable == true
             && !exporter.busy && !scene.busy && !finishing
         m.item(L10n.text("Token 小票  ·  Token Receipt", "Token Receipt"))
+        if updates.available != nil { updateMenu(m) }
         sourceMenu(m)
         if needsSetup {
-            m.divide()
-            appearanceMenu(m)
-            languageMenu(m)
             generalMenu(m)
             return m
         }
@@ -124,9 +121,9 @@ extension Machine {
             }
         }
         m.divide()
-        if !hasPlan && !trip, let summary = ledger.valid?.nonMonetarySummary {
+        if usingDemoLedger && !trip, let summary = ledger.valid?.nonMonetarySummary {
             if prefs.items.contains(.balance) { m.item(summary) }
-        } else if !hasPlan && !trip, let s = ledger.valid {
+        } else if usingDemoLedger && !trip, let s = ledger.valid {
             if prefs.items.contains(.month) {
                 let extra =
                     prefs.items.contains(.extra)
@@ -152,16 +149,21 @@ extension Machine {
         }
         if usingDemoLedger { demoMenu(m, trip: trip) }
         m.divide()
-        if hasPlan {
-            planDisplayMenu(m)
-        } else {
-            contentMenu(m)
-            displayMenu(m)
+        if demo {
+            if usingDemoLedger {
+                contentMenu(m)
+                displayMenu(m)
+                reminderMenu(m)
+                intervalMenu(m)
+            } else {
+                m.group(L10n.text("小票显示", "Receipt display"), "slider.horizontal.3") {
+                    self.planDisplayMenu($0)
+                }
+            }
+            appearanceMenu(m)
+            languageMenu(m)
+            m.divide()
         }
-        appearanceMenu(m)
-        if hasPlan { planAlerts(m) } else { reminderMenu(m) }
-        if !hasPlan || plans.all.contains(where: { $0.automatic }) { intervalMenu(m) }
-        languageMenu(m)
         generalMenu(m)
         return m
     }
@@ -266,31 +268,19 @@ extension Machine {
     }
 
     private func generalMenu(_ m: NSMenu) {
-        m.item(L10n.text("保持展开", "Keep open"), "pin", on: prefs.pinned) { self.prefs.pinned.toggle() }
-        m.item(L10n.text("打印音效", "Printer sounds"), "speaker.wave.2", on: prefs.sound) {
-            self.prefs.sound.toggle()
-            if !self.prefs.sound { self.scene.stopSound() }
-        }
-        if releaseEnabled {
-            let service = SMAppService.mainApp
-            m.item(L10n.text("登录时启动", "Launch at login"), "power", on: service.status == .enabled) {
-                do {
-                    switch service.status {
-                    case .enabled: try service.unregister()
-                    case .requiresApproval: SMAppService.openSystemSettingsLoginItems()
-                    default: try service.register()
-                    }
-                } catch {
-                    self.alert(
-                        L10n.text("无法设置登录项", "Could not set login item"),
-                        L10n.text("请移入“应用程序”目录后重试。", "Move the app to Applications and try again. ")
-                            + error.localizedDescription)
-                }
+        if demo {
+            m.item(L10n.text("保持展开", "Keep open"), "pin", on: prefs.pinned) { self.prefs.pinned.toggle() }
+            m.item(L10n.text("打印音效", "Printer sounds"), "speaker.wave.2", on: prefs.sound) {
+                self.prefs.sound.toggle()
+                if !self.prefs.sound { self.scene.stopSound() }
             }
+            m.divide()
         }
-        m.divide()
-        m.item(L10n.text("说明与反馈", "Help and feedback"), "questionmark.circle") { self.help() }
-        updateMenu(m)
+        if let website {
+            m.item(L10n.text("产品官网", "Product website"), "globe") { NSWorkspace.shared.open(website) }
+        }
+        m.item(helpTitle, "questionmark.circle") { self.help() }
+        if updates.available == nil { updateMenu(m) }
         m.item(L10n.text("退出 Token 小票", "Quit Token Receipt"), "power.circle") { NSApp.terminate(nil) }
     }
 
@@ -398,7 +388,7 @@ extension Machine {
 
     func intervalMenu(_ m: NSMenu) {
         m.group(L10n.text("检查间隔 · \(prefs.minutes) 分钟", "Refresh · \(prefs.minutes) min"), "timer") { sub in
-            for n in [5, 10, 15, 30, 60] {
+            for n in Preferences.intervals {
                 sub.item(L10n.text("\(n) 分钟", "\(n) min"), on: n == self.prefs.minutes) {
                     self.prefs.minutes = n
                     self.wake()

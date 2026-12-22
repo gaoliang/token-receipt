@@ -4,15 +4,19 @@ import UniformTypeIdentifiers
 
 extension Machine {
     func sourceMenu(_ menu: NSMenu) {
-        let title = L10n.text("订阅与套餐", "Plans")
-        menu.group(title, "rectangle.stack") { self.populateSources($0) }
-        if !demo && !plans.live.isEmpty {
+        if demo {
+            menu.group(L10n.text("订阅与套餐", "Plans"), "rectangle.stack") { self.sampleSources($0) }
+        } else {
+            menu.item(ReceiptSettingsWindow.caption + "…", "gearshape") { self.openSettings() }
+            menu.divide()
+        }
+        if !demo && (!plans.live.isEmpty || hasAgents) {
             menu.item(
-                L10n.text("全部订阅合票", "All subscriptions"), "list.bullet.rectangle",
+                L10n.text("汇总小票", "Overview"), "list.bullet.rectangle",
                 on: showingOverview, enabled: canSelectPlan
             ) { self.viewOverview() }
         }
-        if plans.all.count > 1 || !plans.live.isEmpty {
+        if plans.all.count > 1 || !plans.live.isEmpty || (hasAgents && hasPlan) {
             menu.divide()
             for connection in plans.all {
                 let id = connection.id
@@ -27,93 +31,42 @@ extension Machine {
         }
     }
 
-    func openSources() {
-        let menu = NSMenu(native: L10n.text("选择来源", "Connect a source"))
-        populateSources(menu)
-        presentMenu(menu)
-    }
-
-    func populateSources(_ group: NSMenu) {
+    private func sampleSources(_ group: NSMenu) {
         let enabled = canSelectPlan
-        if demo {
-            group.item(L10n.text("模拟账本", "Demo ledger"), on: !hasPlan, enabled: enabled) {
-                self.change(.standard)
-            }
-            group.group(L10n.text("试用样例", "Try sample data")) { sub in
-                for id in PlanID.allCases {
-                    let connected = self.plans[id]?.provider.origin == .sample
-                    sub.item(id.title, on: connected, enabled: enabled) {
-                        if connected { self.removePlan(id) } else { self.selectPlan(.sample(id)) }
-                    }
-                }
-            }
-            return
+        group.item(L10n.text("模拟账本", "Demo ledger"), on: !hasPlan, enabled: enabled) {
+            self.change(.standard)
         }
-        group.item(
-            needsSetup
-                ? L10n.text("选择第一个来源", "Choose your first source")
-                : L10n.text("可多选 · 再次点选可移除", "Select multiple · Click again to remove"))
-        if !enabled { group.item(L10n.text("请先完成当前交互或导出", "Finish the current interaction first")) }
-        for id in PlanID.allCases {
-            let connected = plans[id]?.provider.origin == .live
-            if id == .antigravity {
-                group.group(id.title, on: connected) { self.antigravityMenu($0, enabled: enabled) }
-            } else {
-                let name = id.title + (id == .vercel && !connected ? "…" : "")
-                group.item(name, on: connected, enabled: enabled) {
-                    if connected { self.removePlan(id) } else { self.connectOrRecover(id) }
-                }
-            }
-        }
-        if plans[.vercel]?.provider.origin == .live {
-            group.item(L10n.text("更换 Vercel 密钥…", "Change Vercel key…"), "key", enabled: enabled) {
-                self.promptForGatewayKey()
-            }
-        }
-        group.divide()
-        group.group(L10n.text("导入额度 JSON", "Import quota JSON")) { sub in
+        group.group(L10n.text("试用样例", "Try sample data")) { sub in
             for id in PlanID.allCases {
-                sub.item(id.title + "…", on: self.plans[id]?.provider.origin == .file, enabled: enabled) {
-                    self.importPlan(id)
+                let connected = self.plans[id]?.provider.origin == .sample
+                sub.item(id.title, on: connected, enabled: enabled) {
+                    if connected { self.removePlan(id) } else { self.selectPlan(.sample(id)) }
                 }
-            }
-        }
-        for connection in plans.all where connection.provider.origin == .file {
-            let id = connection.id
-            group.item(L10n.text("移除快照 · ", "Remove snapshot · ") + id.title, enabled: enabled) {
-                self.removePlan(id)
             }
         }
     }
 
     func connectOrRecover(_ id: PlanID) {
         guard !demo, !testing, canSelectPlan else { return }
-        if id == .antigravity
-            && (PlanTransport.antigravityClient == nil || plans[id]?.failure == .authentication
-                || antigravitySetup != nil)
-        {
-            let menu = NSMenu(native: id.title)
-            antigravityMenu(menu, enabled: true)
-            presentMenu(menu)
-        } else if id == .vercel
-            && (plans[id]?.failure == .authentication
-                || (plans[id]?.provider.origin != .live && (gatewayKey ?? "").isEmpty))
-        {
-            promptForGatewayKey()
-        } else if id == .codex && !PlanTransport.codexAvailable {
+        let action = planAction(id)
+        switch action {
+        case .busy: return
+        case .install(let brew): startSetup(.install(brew))
+        case .login(let client): startSetup(.login(client))
+        case .guide: showAntigravityGuide()
+        case .missingCodex:
             alert(
                 L10n.text("未检测到 Codex", "Codex not found"),
                 L10n.text(
-                    "安装并登录 Codex 桌面版后，再点一次 Codex。",
-                    "Install and sign in to the Codex app, then select Codex again."))
-        } else if plans[id]?.provider.origin == .live {
-            retryQuota(id)
-        } else {
-            selectPlan(PlanTransport.provider(id, key: id == .vercel ? gatewayKey : nil))
+                    "安装并登录 Codex 桌面版后，在「订阅额度」里接入 ChatGPT。",
+                    "Install and sign in to the Codex app, then connect ChatGPT under Plan allowances."))
+        case .key: promptForGatewayKey()
+        case .refresh, .retry: retryQuota(id)
+        case .connect: selectPlan(PlanTransport.provider(id, key: id == .vercel ? gatewayKey : nil))
         }
     }
 
-    private func promptForGatewayKey() {
+    func promptForGatewayKey() {
         let id = PlanID.vercel
         let prompt = NSAlert()
         prompt.messageText = PlanID.vercel.title
@@ -131,7 +84,7 @@ extension Machine {
         if !key.isEmpty { selectPlan(PlanTransport.provider(id, key: key)) }
     }
 
-    private func importPlan(_ id: PlanID) {
+    func importPlan(_ id: PlanID) {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
         panel.message = L10n.text(
@@ -168,7 +121,7 @@ extension Machine {
 
     func planDisplayMenu(_ menu: NSMenu) {
         menu.item(
-            L10n.text("菜单栏显示剩余额度", "Show allowance in menu bar"), "menubar.rectangle", on: prefs.mode != .icon
+            L10n.text("菜单栏显示读数", "Show reading in menu bar"), "menubar.rectangle", on: prefs.mode != .icon
         ) {
             self.prefs.mode = self.prefs.mode == .icon ? .today : .icon
             self.updateStatus()
@@ -183,21 +136,6 @@ extension Machine {
         }
     }
 
-    func planAlerts(_ menu: NSMenu) {
-        guard plans.all.contains(where: { $0.automatic }) else { return }
-        menu.group(L10n.text("低额度提醒", "Low quota alert"), "bell") { sub in
-            sub.item(L10n.text("仅适用于有比例的窗口", "Only for windows with a known percentage"))
-            for level in [0, 5, 10, 20, 25] {
-                let title = level == 0 ? L10n.text("关闭", "Off") : L10n.text("剩余 \(level)%", "\(level)% left")
-                sub.item(title, on: self.prefs.lowQuota == level) {
-                    self.prefs.lowQuota = level
-                    for connection in self.plans.all { connection.pendingWarning = nil }
-                    self.updateStatus()
-                }
-            }
-        }
-    }
-
     func languageMenu(_ menu: NSMenu) {
         menu.group(L10n.text("语言", "Language"), "globe") { sub in
             for language in Language.allCases {
@@ -208,6 +146,7 @@ extension Machine {
 
     func applyLanguage(_ language: Language) {
         L10n.language = language
+        settingsWindow?.refresh()
         remember(language.rawValue, "language")
         if case .error = scene.paper?.body {
             if hasPlan { scene.load(planErrorPaper(), feed: false) } else { presentFault() }

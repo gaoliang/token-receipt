@@ -28,7 +28,8 @@ extension Machine {
         since = ledger.now
         updateStatus()
         if !needsSetup && !ledger.scenario.fault
-            && (hasPlan || !prefs.fields.isEmpty || prefs.hour != nil || args.contains("--show") || testing)
+            && (hasPlan || hasAgents || !prefs.fields.isEmpty || prefs.hour != nil || args.contains("--show")
+                || testing)
         {
             refresh(.startup)
         }
@@ -78,12 +79,14 @@ extension Machine {
         interact()
         if scene.busy && !(scene.state == .flying && k == .main) { return }
         switch k {
-        case .settings: openMenu(false)
+        case .settings: openSettings()
         case .help: help()
         case .refresh: refresh(.manual)
         case .main:
-            if needsSetup || scene.head.main == .connect {
-                openSources()
+            if needsSetup || scene.head.main == .connect || scene.head.main == .settings {
+                openSettings()
+            } else if scene.head.main == .refresh {
+                refresh(.manual)
             } else if scene.paper?.body.taxi == true {
                 back()
             } else if case .error = scene.paper?.body {
@@ -114,7 +117,7 @@ extension Machine {
             showWelcome()
             return
         }
-        if hasPlan {
+        if hasPlan || hasAgents {
             showPlan()
             return
         }
@@ -150,7 +153,7 @@ extension Machine {
     func back() {
         sample = false
         if !visible { reveal() }
-        if hasPlan {
+        if hasPlan || hasAgents {
             showPlan()
             return
         }
@@ -285,6 +288,13 @@ extension Machine {
             if why == .manual { showWelcome() }
             return
         }
+        if hasAgents && (why == .startup || showingOverview) {
+            refreshAgents(force: why == .manual)
+            if !hasPlan {
+                if why == .manual { show() }
+                return
+            }
+        }
         if hasPlan {
             refreshPlan(why)
             return
@@ -415,7 +425,8 @@ extension Machine {
     @objc func wake() {
         updates.due()
         guard !needsSetup else { return }
-        if hasPlan {
+        if hasAgents { refreshAgents() }
+        if hasPlan || hasAgents {
             pollPlan()
             return
         }

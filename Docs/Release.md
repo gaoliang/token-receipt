@@ -2,6 +2,8 @@
 
 npm 包名为 `@gaoliangim/token-receipt`。[GitHub Releases](https://github.com/gaoliang/token-receipt/releases) 提供通用版、源码、签名清单和可由 npm 直接安装的 `token-receipt-<版本>.tgz`。从 0.0.2 开始，应用优先查询 npm 的 latest。仅在注册表返回 404 时才查询同一仓库的最新正式 Release。两条路径都验证相同的清单签名和所选归档的摘要。0.0.1 只查询 npm，可用新版 tgz 手动升级。开发版和演示模式禁用自动更新。
 
+0.0.5 起默认每天检查，有可用版本时以菜单栏箭头、机身上方按钮、右键菜单与设置窗口提示。默认等待用户点击更新，用户可另行开启空闲时自动安装。原先关闭自动更新的用户继续关闭每日检查。待更新时重启，客户端会重新校验远程清单，再允许安装。
+
 ## 在本地验证
 
 在 macOS 图形会话下使用 Swift 6 和 Node 24.x。
@@ -54,8 +56,8 @@ ad-hoc 签名不提供 Apple 开发者身份或公证，系统策略可能阻止
 发行后，可在保留两个版本归档的工作目录执行以下检查。测试使用当前版本的更新客户端、上一版本的身份文件和真实的公共服务，核对远端签名、源码与通用版的完整内容以及已是最新版时的行为。若保留了上一版通用包及其签名清单，测试还会在临时目录中安装旧版并替换为新通用版，不启动应用。
 
 ```sh
-RECEIPT_PUBLIC_PREVIOUS="$PWD/dist/v0.0.3/fixture.json" \
-  RECEIPT_FIXTURES="$PWD/dist/v0.0.4" swift test --filter publicUpgrade
+RECEIPT_PUBLIC_PREVIOUS="$PWD/dist/v0.0.4/fixture.json" \
+  RECEIPT_FIXTURES="$PWD/dist/v0.0.5" swift test --filter publicUpgrade
 ```
 
 安装器支持 `--help`、`--build`、`--binary` 和 `--no-open`。两个渠道开关互斥。日常安装和升级无需指定渠道。终端安装要求 Node 24.x，应用运行和更新只使用 macOS 系统组件，源码渠道还需要 Swift 5.9+ 工具链。

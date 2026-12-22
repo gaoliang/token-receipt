@@ -2,6 +2,8 @@ import Foundation
 import ReceiptCore
 
 struct Preferences: Codable {
+    static let intervals = [5, 10, 15, 30, 60]
+    static let thresholds = [0, 5, 10, 20, 25]
     var skin: Skin = .ivory
     var roll: Roll = .warm
     var destination: Destination = .both
@@ -19,12 +21,18 @@ struct Preferences: Codable {
     var dollars = 100
     var percentage = 10
     var auto = true
+    var installWhenIdle = false
     var lowQuota = 0
+    var agents: Set<LocalAgent> = []
+    var agentFolders = [String: URL]()
+    var display = OverviewDisplay()
 }
 
 // Prior builds encoded Chinese UI labels. Accept them on read and always
 // write stable identifiers. Unknown values reset only the affected setting.
 extension Preferences {
+    private enum LegacyDisplay: CodingKey { case grouping, showAccountWeek, showAgentHours }
+
     init(from decoder: Decoder) throws {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -51,7 +59,7 @@ extension Preferences {
         dayPercent = read(.dayPercent, dayPercent)
         monthPercent = read(.monthPercent, monthPercent)
         let interval = read(.minutes, minutes)
-        if [5, 10, 15, 30, 60].contains(interval) { minutes = interval }
+        if Self.intervals.contains(interval) { minutes = interval }
         if let h = try? c.decode(Int.self, forKey: .hour), (0...23).contains(h) { hour = h }
         calibration = try? c.decode(DockPosition.self, forKey: .calibration)
         let choice = read(.alert, alert)
@@ -61,7 +69,23 @@ extension Preferences {
         let step = read(.percentage, percentage)
         if (1...100).contains(step) { percentage = step }
         auto = read(.auto, auto)
+        installWhenIdle = read(.installWhenIdle, installWhenIdle)
+        agents = Set(read(.agents, [String]()).compactMap(LocalAgent.init(rawValue:)))
+        agentFolders = read(.agentFolders, agentFolders).filter { $0.value.isFileURL }
+        display = read(.display, display)
+        if !c.contains(.display), let old = try? decoder.container(keyedBy: LegacyDisplay.self) {
+            if let grouping = try? old.decode(AgentGrouping.self, forKey: .grouping), grouping != .agent {
+                display.grouping = grouping
+                display.sections.insert(.models)
+            }
+            if (try? old.decode(Bool.self, forKey: .showAccountWeek)) == true {
+                display.charts.insert(.accountWeek)
+            }
+            if (try? old.decode(Bool.self, forKey: .showAgentHours)) == true {
+                display.charts.formUnion(agents.map(OverviewChart.hours))
+            }
+        }
         let threshold = read(.lowQuota, lowQuota)
-        if [0, 5, 10, 20, 25].contains(threshold) { lowQuota = threshold }
+        if Self.thresholds.contains(threshold) { lowQuota = threshold }
     }
 }

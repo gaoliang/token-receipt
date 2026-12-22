@@ -1,58 +1,24 @@
 import AppKit
 import ReceiptCore
 
-/// Installation and login run only from explicit, confirmed menu actions.
-/// Refreshing a receipt never starts either flow.
+/// Installation and login always require explicit confirmation.
 extension Machine {
-    func antigravityMenu(_ menu: NSMenu, enabled: Bool) {
-        if let setup = antigravitySetup {
-            menu.item(setup.title)
-            return
-        }
-        if plans[.antigravity]?.provider.origin == .live {
-            menu.item(L10n.text("移除 Antigravity", "Remove Antigravity"), "minus.circle", enabled: enabled) {
-                self.removePlan(.antigravity)
-            }
-        }
-        let client = PlanTransport.antigravityClient
-        if let client {
-            menu.item(
-                L10n.text("读取额度", "Read allowance"), "arrow.clockwise", on: manualQuota, enabled: enabled
-            ) {
-                self.selectPlan(PlanTransport.provider(.antigravity))
-            }
-            menu.item(L10n.text("用 Google 账号登录…", "Sign in with Google…"), enabled: enabled) {
-                self.startSetup(.login(client))
-            }
-            menu.item(L10n.text("仅手动刷新 · 需要 agy 1.5.22+", "Manual refresh only · agy 1.5.22+"))
-        } else if ProcessInfo.processInfo.environment["AGY_CLI_PATH"] != nil {
-            menu.item(L10n.text("请修正 AGY_CLI_PATH 路径", "Check the AGY_CLI_PATH override"))
-        } else {
-            menu.item(L10n.text("桌面版读取额度需配合官方 agy", "The desktop app needs the official agy client"))
-            if let brew = AntigravitySetup.homebrew {
-                menu.item(
-                    L10n.text("使用 Homebrew 安装 agy…", "Install agy with Homebrew…"),
-                    "arrow.down.circle", enabled: enabled
-                ) { self.startSetup(.install(brew)) }
-            }
-        }
-        menu.item(L10n.text("安装和登录指南…", "Setup and sign-in guide…"), "questionmark.circle") {
-            let prompt = NSAlert()
-            prompt.messageText = L10n.text("连接 Antigravity", "Connect Antigravity")
-            prompt.informativeText = L10n.text(
-                "在终端运行以下命令，或打开 Google 指南下载官方工具。\n\nbrew install --cask antigravity-cli\nagy login\n\n若桌面账号已生效，可跳过登录。完成后回到此菜单，点「读取额度」。",
-                "Run these commands in Terminal or follow Google's setup guide.\n\nbrew install --cask antigravity-cli\nagy login\n\nSkip sign-in if the desktop account is already available. Then choose Read allowance here."
-            )
-            prompt.addButton(withTitle: L10n.text("Google 官方指南", "Google guide"))
-            prompt.addButton(withTitle: L10n.text("关闭", "Close"))
-            if self.modal(prompt) == .alertFirstButtonReturn {
-                NSWorkspace.shared.open(AntigravitySetup.guide)
-            }
+    func showAntigravityGuide() {
+        let prompt = NSAlert()
+        prompt.messageText = L10n.text("连接 Antigravity", "Connect Antigravity")
+        prompt.informativeText = L10n.text(
+            "在终端运行以下命令，或打开 Google 指南下载官方工具。\n\nbrew install --cask antigravity-cli\nagy login\n\n若桌面账号已生效，可跳过登录。完成后回到「订阅额度」，点 Antigravity 旁的「接入」。",
+            "Run these commands in Terminal or follow Google's setup guide.\n\nbrew install --cask antigravity-cli\nagy login\n\nSkip sign-in if the desktop account is already available. Then click Connect next to Antigravity under Plan allowances."
+        )
+        prompt.addButton(withTitle: L10n.text("Google 官方指南", "Google guide"))
+        prompt.addButton(withTitle: L10n.text("关闭", "Close"))
+        if self.modal(prompt) == .alertFirstButtonReturn {
+            NSWorkspace.shared.open(AntigravitySetup.guide)
         }
     }
 
-    private func startSetup(_ action: AntigravitySetup) {
-        guard !testing, !demo, antigravitySetup == nil else { return }
+    func startSetup(_ action: AntigravitySetup) {
+        guard !testing, !demo, canSelectPlan, antigravitySetup == nil else { return }
         let prompt = NSAlert()
         prompt.messageText = action.confirmation
         prompt.informativeText = action.explanation
@@ -135,7 +101,8 @@ enum AntigravitySetup: Sendable {
                 "请在终端检查 Homebrew 安装结果或打开安装指南。", "Check Homebrew in Terminal or open the setup guide.")
         case .login:
             return L10n.text(
-                "请在终端运行 agy login，然后在菜单中读取额度。", "Run agy login in Terminal, then select Read allowance.")
+                "请在终端运行 agy login，然后回到小票设置刷新额度。",
+                "Run agy login in Terminal, then refresh in Receipt Settings.")
         }
     }
 

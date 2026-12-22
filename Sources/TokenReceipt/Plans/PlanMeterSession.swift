@@ -94,7 +94,7 @@ extension Machine {
         guard let ride else { return }
         let current = plans.preferredReading
         let id = current.flatMap { PlanID(rawValue: $0.scope.providerID) }
-        let name = id == .vercel ? "Token Pass" : id?.title ?? ""
+        let name = current?.focus?.modelGroup?.shortName ?? (id == .vercel ? "Token Pass" : id?.title ?? "")
         let status: String
         if finishing {
             status = L10n.text("正在结单…", "Finishing…")

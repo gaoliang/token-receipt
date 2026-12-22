@@ -206,11 +206,16 @@ enum Content {
     }
 }
 
+enum PaperAction: Equatable {
+    case main
+    case connect(PlanID)
+}
+
 struct Tip {
     let box: CGRect
     let label: String
     var opensHelp = false
-    var connect: PlanID?
+    var action: PaperAction?
 }
 
 struct Surface {

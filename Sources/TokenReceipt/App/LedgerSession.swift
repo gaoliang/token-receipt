@@ -27,8 +27,7 @@ import ReceiptCore
     }
     var now: Date { clock.now }
     var valid: UsageSnapshot? {
-        guard let cached, cached.valid(scope, now) else { return nil }
-        return cached
+        cached?.currentReading(for: scope, at: now)
     }
 
     func configure(_ target: Scenario, _ at: Date?, _ plan: AlertPlan) {

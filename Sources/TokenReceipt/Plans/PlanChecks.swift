@@ -1,6 +1,28 @@
 import AppKit
 import ReceiptCore
 
+/// A disabled short window may still report 100%. Use a synthetic response
+/// for both the printed proof and the isolated manual-refresh smoke test.
+func groupedPlanFixture(origin: PlanOrigin, epoch: Date = .now) -> PlanProvider {
+    // The provider's reset deadline stays fixed across the two meter readings.
+    let start = Int(epoch.timeIntervalSince1970)
+    return PlanProvider(.antigravity, origin: origin) { _ in
+        let hour = 3600
+        let day = 24 * hour
+        return Data(
+            """
+            {"groups":[
+              {"name":"Gemini Models","buckets":[
+                {"window":"weekly","remaining_fraction":0.74,"reset_time":\(start + 3*day)},
+                {"window":"5h","remaining_fraction":0.88,"reset_time":\(start + hour)}]},
+              {"name":"Claude and GPT models","buckets":[
+                {"window":"weekly","remaining_fraction":0,"reset_time":\(start + 2*day)},
+                {"window":"5h","remaining_fraction":1,"disabled":true}]}
+            ]}
+            """.utf8)
+    }
+}
+
 @MainActor func planProof(_ path: String) async {
     do {
         let directory = URL(fileURLWithPath: path)
@@ -9,7 +31,9 @@ import ReceiptCore
         let board = Bitmap(390 * Double(PlanID.allCases.count), 716, 2)
         var examples = [PlanOverview.Row]()
         for (index, id) in PlanID.allCases.enumerated() {
-            let source = PlanProvider.sample(id)
+            let source =
+                id == .antigravity
+                ? groupedPlanFixture(origin: .sample, epoch: golden) : PlanProvider.sample(id)
             var snapshot = try await source.snapshot(Query(source.scope, golden))
             if id == .codex {
                 let days = [394, 622, 260, 885, 417, 308, 536].enumerated().map {
@@ -27,6 +51,31 @@ import ReceiptCore
         try png(board.image)?.write(to: directory.appendingPathComponent("Plans.png"))
         let start = Paper(.welcome(WelcomeReceipt(codexAvailable: true, agyAvailable: false)))
         let combined = Paper(.overview(PlanOverview(rows: examples)))
+        var usage = AgentActivity(readAt: golden)
+        let codex = AgentActivity.Route(.codex, model: "gpt-5", provider: "vercel")
+        let dsh = AgentActivity.Route(.dsh, model: "deepseek/v4", provider: "vercel-ai-gateway")
+        usage.add(20000, to: codex, hour: 9)
+        usage.add(46000, to: codex, hour: 10)
+        usage.add(4000, to: codex, hour: 11)
+        usage.add(16000, to: dsh, hour: 14)
+        usage.add(14000, to: dsh, hour: 15)
+        func local(_ grouping: AgentGrouping, charts: Bool, details: Bool = true) -> Paper {
+            let rows = examples.filter { $0.id == .vercel || (charts && $0.id == .codex) }
+            var sample = usage
+            var settings = OverviewDisplay()
+            settings.grouping = grouping
+            if details { settings.sections.insert(.models) }
+            if charts {
+                sample.add(12000, to: .init(.codex, model: "deepseek/v4", provider: "vercel"), hour: 16)
+                settings.charts.formUnion([.accountWeek, .hours(.codex), .agentShare, .modelShare])
+            }
+            let sources = OverviewSources(rows: rows, agents: [.codex, .dsh], activity: sample)
+            return Paper(.overview(sources.receipt(settings)))
+        }
+        let allSources = OverviewSources(rows: examples, agents: [.codex, .dsh], activity: usage)
+        var detailed = OverviewDisplay()
+        detailed.sections.insert(.models)
+        let mixed = Paper(.overview(allSources.receipt(detailed)))
         let recovery = Paper(
             .overview(
                 PlanOverview(rows: [
@@ -34,19 +83,31 @@ import ReceiptCore
                     .init(id: .antigravity, snapshot: nil, failure: nil, fetching: false),
                     .init(id: .vercel, snapshot: nil, failure: .authentication, fetching: false),
                 ])))
-        let proofs = [
-            ("Welcome", start, Head(main: .connect)), ("Overview", combined, Head(skin: .sea)),
-            ("Reconnect", recovery, Head(skin: .metal)),
-        ]
-        let pair = Bitmap(754, combined.height + 112, 2)
-        for (index, proof) in proofs.enumerated() {
-            let image = preview(proof.1, proof.2)
-            try png(image)?.write(to: directory.appendingPathComponent(proof.0 + ".png"))
-            if index < 2 {
-                pair.draw { $0.image(image, boxRect(Double(index) * 364, 8, 390, proof.1.height + 96)) }
-            }
+        let agent = local(.agent, charts: false)
+        let gateway = local(.provider, charts: false)
+        typealias Proof = (name: String, paper: Paper, head: Head)
+        func render(_ proof: Proof) throws -> CGImage {
+            let image = preview(proof.paper, proof.head)
+            try png(image)?.write(to: directory.appendingPathComponent(proof.name + ".png"))
+            return image
         }
-        try png(pair.image)?.write(to: directory.appendingPathComponent("FirstRun.png"))
+        func compare(_ name: String, _ left: Proof, _ right: Proof) throws {
+            let pair = Bitmap(754, max(left.paper.height, right.paper.height) + 112, 2)
+            for (index, proof) in [left, right].enumerated() {
+                let image = try render(proof)
+                pair.draw { $0.image(image, boxRect(Double(index) * 364, 8, 390, proof.paper.height + 96)) }
+            }
+            try png(pair.image)?.write(to: directory.appendingPathComponent(name + ".png"))
+        }
+        try compare(
+            "FirstRun", ("Welcome", start, Head(main: .connect)), ("Overview", combined, Head(skin: .sea)))
+        try compare("Grouping", ("Agents", agent, Head()), ("Gateway", gateway, Head(skin: .sea)))
+        _ = try render(("Reconnect", recovery, Head(skin: .metal)))
+        _ = try render(("Combined", mixed, Head()))
+        try compare(
+            "Sections", ("Summary", local(.agent, charts: false, details: false), Head()),
+            ("Breakdown", local(.agent, charts: false), Head(skin: .sea)))
+        _ = try render(("Activity", local(.agent, charts: true), Head(skin: .metal)))
     } catch {
         print("Preview failed", error)
         exit(1)

@@ -202,8 +202,10 @@ extension Scene {
                     head.main = .loading
                 } else if overview.retryTarget != nil {
                     head.main = .retry
+                } else if overview.waitingForUsage {
+                    head.main = .refresh
                 } else {
-                    head.main = .connect
+                    head.main = .settings
                 }
             case .error:
                 head.main = .retry

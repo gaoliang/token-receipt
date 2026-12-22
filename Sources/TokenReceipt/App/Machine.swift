@@ -37,13 +37,18 @@ final class Dot: NSView {
         return UserDefaults(suiteName: "local.tokenreceipt.dev")!
     }()
     var prefs = Preferences() {
-        didSet { if !testing { prefsStore.set(try? JSONEncoder().encode(prefs), forKey: "preferences") } }
+        didSet {
+            if !testing { prefsStore.set(try? JSONEncoder().encode(prefs), forKey: "preferences") }
+            settingsWindow?.refresh()
+        }
     }
+    var settingsWindow: ReceiptSettingsWindow?
     let panel = PrinterPanel(
         contentRect: boxRect(0, 0, 390, 856), styleMask: [.borderless, .nonactivatingPanel],
         backing: .buffered, defer: false)
     lazy var scene = Scene(self, cpu: args.contains("--cpu"))
     var status: NSStatusItem!
+    private var receiptIcon: NSImage?
     var monitor: Any?
     var dot = Dot()
     var visible = false
@@ -53,7 +58,7 @@ final class Dot: NSView {
     var landing = Landing()
     var fetchingLedger = false
     var fetching: Bool {
-        if showingOverview { return plans.live.contains { $0.task != nil } }
+        if showingOverview { return agentTask != nil || plans.live.contains { $0.task != nil } }
         return plans.active.map { $0.task != nil } ?? fetchingLedger
     }
     var autoHide: Timer?
@@ -66,6 +71,10 @@ final class Dot: NSView {
     var daily: Paper?
     var latest: UsageSnapshot?
     let plans = PlanConnections()
+    var agentReader: AgentLogReader?
+    var agentTask: Task<Void, Never>?
+    var localActivity: AgentActivity?
+    var hasAgents: Bool { !demo && !prefs.agents.isEmpty }
     let demoLedger = LedgerSession()
     var ledger: LedgerSession { plans.active?.ledger ?? demoLedger }
     lazy var updates = Updates(self)
@@ -91,8 +100,8 @@ final class Dot: NSView {
     var showingPlanDetails = false
     var meteringPlans: Bool { !demo && plans.active?.provider.origin == .live }
     var canMeter: Bool { usingDemoLedger || meteringPlans }
-    var showingOverview: Bool { meteringPlans && !showingPlanDetails }
-    var needsSetup: Bool { !demo && !hasPlan }
+    var showingOverview: Bool { !showingPlanDetails && (meteringPlans || hasAgents) }
+    var needsSetup: Bool { !demo && !hasPlan && !hasAgents }
     var usingDemoLedger: Bool { demo && !hasPlan }
     var isAutomatic = false
     var initialClock: Date? {
@@ -154,6 +163,7 @@ final class Dot: NSView {
         b.draw { $0.smile(0, 0, 18, 0) }
         let icon = NSImage(cgImage: b.image, size: NSSize(width: 18, height: 18))
         icon.isTemplate = true
+        receiptIcon = icon
         button.image = icon
         button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         button.target = self
@@ -216,7 +226,10 @@ final class Dot: NSView {
         let anchor = button.window?.convertToScreen(button.convert(button.bounds, to: nil)) ?? .zero
         let valid = anchor.intersects(screen.frame) && anchor.minY > area.maxY - 64
         let top = valid ? min(anchor.minY, area.maxY) : area.maxY
-        let h = scene.logicalHeight
+        // Reserve space above the printer without changing local paper
+        // coordinates, hit testing or the exported ticket.
+        let inset = scene.updateButton.isHidden ? 0 : UpdateButton.height
+        let h = scene.logicalHeight + inset
         let s = min(1, (top - area.minY) / h, area.width / 390)
         let width = floor(390 * s)
         let height = floor(h * s)
@@ -224,11 +237,12 @@ final class Dot: NSView {
         let frame = boxRect(round(min(max(x, area.minX), area.maxX - width)), top - height, width, height)
         if panel.frame != frame { panel.setFrame(frame, display: false) }
         scene.frame = boxRect(0, 0, width, height)
-        scene.bounds = boxRect(0, 0, 390, h)
+        scene.bounds = boxRect(0, -inset, 390, h)
         scene.needsDisplay = true
     }
 
     func updateStatus() {
+        settingsWindow?.refresh()
         guard let b = status?.button else { return }
         let s = latest
         let day =
@@ -243,6 +257,9 @@ final class Dot: NSView {
             text = antigravitySetup.title
         } else if needsSetup {
             text = ""
+        } else if showingOverview && plans.live.isEmpty {
+            let total = localActivity?.tokens ?? 0
+            text = prefs.mode == .icon ? "" : total > 0 ? countText(total) + " Token" : (fetching ? "…" : "—")
         } else if hasPlan {
             let current = showingOverview ? plans.preferredReading : s
             if prefs.mode == .icon {
@@ -250,7 +267,8 @@ final class Dot: NSView {
             } else if showingOverview, plans.live.count > 1, let current,
                 let id = PlanID(rawValue: current.scope.providerID)
             {
-                let shortName = id == .vercel ? "Token Pass" : id.title
+                let shortName =
+                    current.focus?.modelGroup?.shortName ?? (id == .vercel ? "Token Pass" : id.title)
                 let amount = current.restricted == true ? current.planStatus : current.focus?.left ?? "—"
                 text = shortName + " " + amount
             } else {
@@ -266,14 +284,33 @@ final class Dot: NSView {
             case .icon: text = ""
             }
         }
-        status.length = text.isEmpty ? 19 : NSStatusItem.variableLength
-        b.title = text
-        b.imagePosition = text.isEmpty ? .imageOnly : .imageLeading
+        let offer = updates.available != nil
+        scene.updateButton.isHidden = !offer
+        if offer {
+            scene.updateButton.title = updateTitle
+            scene.updateButton.isEnabled = canUpdate
+            scene.updateButton.toolTip = updateTitle
+        }
+        if scene.head.update != offer {
+            scene.head.update = offer
+            scene.redrawHead()
+        }
+        b.image = offer ? UpdateButton.icon : receiptIcon
+        let caption: String
+        if offer && prefs.mode != .icon {
+            let action = updates.installing ? L10n.text("更新中", "Updating") : L10n.text("更新", "Update")
+            caption = text.isEmpty ? action : text + " · " + action
+        } else {
+            caption = text
+        }
+        status.length = caption.isEmpty ? 19 : NSStatusItem.variableLength
+        b.title = caption
+        b.imagePosition = caption.isEmpty ? .imageOnly : .imageLeading
         let name =
             needsSetup
             ? L10n.text("Token 小票 · 点击接入", "Token Receipt · Click to connect")
             : showingOverview
-                ? L10n.text("Token 小票 · 订阅额度", "Token Receipt · Allowances")
+                ? L10n.text("Token 小票 · 汇总", "Token Receipt · Overview")
                 : ledger.source.map { $0.plan.title + " · " + $0.origin.title }
                     ?? L10n.text("Token 小票 · 演示数据", "Token Receipt · Demo data")
         let title =
@@ -281,8 +318,9 @@ final class Dot: NSView {
             + (text.isEmpty ? "" : "\n" + text)
         let others = plans.all.filter { $0 !== plans.active }.map { "\n" + $0.summary }.joined()
         let detail = showingOverview ? plans.all.map { "\n" + $0.summary }.joined() : statusDetail(s) + others
-        b.toolTip = title + detail
-        b.setAccessibilityLabel(title + detail)
+        let hint = offer ? updateTitle + "\n" : ""
+        b.toolTip = hint + title + detail
+        b.setAccessibilityLabel(hint + title + detail)
         b.layoutSubtreeIfNeeded()
         positionDot()
         dot.isHidden = !running
@@ -296,7 +334,9 @@ final class Dot: NSView {
         if !visible { presentation = UUID() }
         visible = true
         resize()
-        if auto {
+        if let settingsWindow, settingsWindow.isKeyWindow {
+            panel.order(.below, relativeTo: settingsWindow.windowNumber)
+        } else if auto {
             panel.orderFrontRegardless()
         } else {
             NSApp.activate(ignoringOtherApps: true)
@@ -347,13 +387,13 @@ final class Dot: NSView {
 
     func title(_ key: Key) -> String {
         switch key {
-        case .help: return L10n.text("说明与反馈", "Help and feedback")
+        case .help: return helpTitle
         case .refresh:
             if needsSetup { return L10n.text("重新检测客户端", "Check installed apps") }
-            if showingOverview { return L10n.text("刷新所有订阅", "Refresh all subscriptions") }
+            if showingOverview { return L10n.text("刷新全部来源", "Refresh all sources") }
             return ledger.source?.origin == .file
                 ? L10n.text("重印快照", "Reprint snapshot") : L10n.text("刷新用量并打单", "Refresh and print")
-        case .settings: return L10n.text("订阅与套餐、外观和软件更新", "Plans, appearance and updates")
+        case .settings: return demo ? L10n.text("菜单", "Menu") : ReceiptSettingsWindow.caption
         case .main: return scene.head.main.title
         case .display, .flag:
             return running

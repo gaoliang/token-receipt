@@ -70,6 +70,7 @@ else
     fi
 fi
 cp Sources/TokenReceipt/Assets/{Stock.png,Help.txt,Help.en.txt} "$resources/Assets"
+cp LICENSE "$resources/LICENSE.txt"
 if [[ $mode != dev ]]; then
     cp Release.json "$resources/"
     config publicKey > "$resources/UpdateKey.txt"

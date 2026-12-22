@@ -92,6 +92,8 @@ package struct UsageWindow: Codable, Equatable, Sendable {
     package var fractionUsed: Decimal? = nil
     package var estimated = false
     package var descriptor: WindowDescriptor?
+    /// Explicitly reported as inactive, distinct from an omitted reset date.
+    package var awaitingFirstUse: Bool?
 
     package func valid(_ at: Date) -> Bool {
         (start ?? .distantPast) <= at && at < (end ?? .distantFuture) && at < (resetsAt ?? .distantFuture)

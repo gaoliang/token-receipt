@@ -32,11 +32,13 @@ enum Skin: String, Codable, CaseIterable {
 }
 
 enum PrimaryAction {
-    case connect, reprint, back, retry, loading
+    case connect, reprint, back, retry, loading, refresh, settings
 
     var title: String {
         switch self {
         case .connect: return L10n.text("接入", "Connect")
+        case .refresh: return L10n.text("刷新", "Refresh")
+        case .settings: return L10n.text("设置", "Settings")
         case .reprint: return L10n.text("补打", "Reprint")
         case .back: return L10n.text("返回", "Back")
         case .retry: return L10n.text("重试", "Retry")
@@ -48,6 +50,8 @@ enum PrimaryAction {
     var symbol: String {
         switch self {
         case .connect: return "plus"
+        case .refresh: return "arrow.clockwise"
+        case .settings: return "gearshape.fill"
         case .back: return "arrow.uturn.backward"
         default: return "printer.fill"
         }

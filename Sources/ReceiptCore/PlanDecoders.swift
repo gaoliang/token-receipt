@@ -225,6 +225,20 @@ private struct Gateway: Decodable {
         struct Window: Decodable {
             let limit, used: Quantity
             let startedAt, resetsAt: Timestamp?
+            let awaitingFirstUse: Bool
+
+            private enum CodingKeys: CodingKey { case limit, used, startedAt, resetsAt }
+
+            init(from decoder: Decoder) throws {
+                let values = try decoder.container(keyedBy: CodingKeys.self)
+                limit = try values.decode(Quantity.self, forKey: .limit)
+                used = try values.decode(Quantity.self, forKey: .used)
+                startedAt = try values.decodeIfPresent(Timestamp.self, forKey: .startedAt)
+                resetsAt = try values.decodeIfPresent(Timestamp.self, forKey: .resetsAt)
+                awaitingFirstUse =
+                    used.amount == 0 && values.contains(.startedAt) && startedAt == nil
+                    && values.contains(.resetsAt) && resetsAt == nil
+            }
         }
 
         func windows() throws -> [UsageWindow] {
@@ -235,7 +249,8 @@ private struct Gateway: Decodable {
                     UsageWindow(
                         id: "pass-window", kind: .fixed, start: window.startedAt?.date,
                         resetsAt: window.resetsAt?.date, used: Measure(window.used.amount),
-                        limit: Measure(window.limit.amount), descriptor: .interval(minutes: 300, group: nil)))
+                        limit: Measure(window.limit.amount), descriptor: .interval(minutes: 300, group: nil),
+                        awaitingFirstUse: window.awaitingFirstUse))
             }
             result.append(
                 UsageWindow(

@@ -1,11 +1,12 @@
 {
-  "version": "0.0.4",
-  "build": 4,
+  "version": "0.0.5",
+  "build": 5,
   "repository": "gaoliang/token-receipt",
   "package": "@gaoliangim/token-receipt",
   "bundleID": "com.gaoliang.TokenReceipt",
   "teamID": "",
   "publicKey": "V+Dm2B8DxhRSM8MfejoFalYjw/yydQQxUnv563Y4frE=",
   "minimumOS": "13.0",
-  "help": ""
+  "website": "https://receipt.gaoliang.me/",
+  "help": "https://github.com/gaoliang/token-receipt"
 }

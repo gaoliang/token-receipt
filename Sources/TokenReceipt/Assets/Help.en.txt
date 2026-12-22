@@ -1,11 +1,17 @@
-Press Connect or click a source on the welcome receipt. Use the gear menu → Plans to add or remove sources. Removing the last one brings the welcome receipt back.
+Press Connect or click a source on the welcome receipt. Click the gear to open Data & Charts. Choose a plan or agent and its charts together. Use the … menu to disconnect or import quota JSON. Removing the last one brings the welcome receipt back.
 
-Codex can use your desktop login. A seven-day account chart appears when available. Antigravity uses the official agy client. Select it to set up or manually refresh. Paste a Vercel AI Gateway key with ⌘V. A typed key lasts for this connection only.
+ChatGPT uses your Codex sign-in. Click Connect next to Antigravity. Install agy or sign in with Google if prompted. Refresh manually after connecting. Paste a Vercel AI Gateway key with ⌘V. A typed key lasts for this connection only.
 
-Each plan shows its own remaining allowance, reset and read time. A dash means no value was reported. Click a failed row to reconnect. Choose a balance in the gear menu for details, or All subscriptions to return.
+Each plan shows its own remaining allowance, reset and read time. Antigravity groups limits by model. Each active window has its own bar. Empty bars mean zero left. Dotted lines mean no percentage was reported. Click a failed row to reconnect. Right-click the receipt and choose a balance for details, or Overview to return.
 
-Press the yellow flag to start. Click the amber display to name the trip, then Finish and print. Starting and finishing read each plan, including Antigravity. Codex token changes may include other activity. Only the name and timer survive a restart.
+In Agents & Models, turn on Codex or DeepSeek Harness (dsh) to count today’s tokens from sessions on this Mac. Turn on Model breakdown to group the same totals by agent, model or gateway. A gateway name alone cannot confirm billing through Token Pass.
+
+Connect a live plan and press the yellow flag to start. Click the amber display to name the trip, then Finish and print. Starting and finishing read each plan, including Antigravity. Codex token changes may include other activity. Only the name and timer survive a restart.
 
 Click a receipt or press ⌘C to copy. Pull down and release to tear. By default this copies the PNG and saves it to Downloads. Check balances and activity before sharing.
 
 Space or Return presses the orange key. Esc closes the panel, ⌘, opens settings and ⌘Q quits.
+
+GitHub project and feedback
+https://github.com/gaoliang/token-receipt
+https://github.com/gaoliang/token-receipt/issues

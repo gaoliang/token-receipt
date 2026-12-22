@@ -16,6 +16,14 @@ If the verified executable is incompatible or the installer restores the previou
 
 若已验证的程序与系统不兼容，或启动失败后安装器成功回滚，会自动尝试编译内置源码。编译需要带有 Swift 5.9+ 的 Xcode 或命令行工具。若已有可用的同版本源码应用，安装器会保留它。下次升级时会再次尝试通用版。签名或权限检查失败时会停止安装。
 
+### 第一次使用与更新 · First receipt and updates
+
+点菜单栏笑脸，按「接入」选择订阅。在「Agent 与模型」独立开启 Codex 或 dsh 的今日会话统计。点击小票复制，下拉撕票。再次打开可用 Spotlight 搜索 Token Receipt。点机身上的问号进入 GitHub。
+
+应用默认每天检查更新。看到橙色下载箭头时，点开小票，点机身上方的更新按钮安装并重启。可在「小票设置 → 通用」手动检查或开启空闲自动安装。
+
+Choose **Connect** to add plans. Turn on Codex or dsh under **Agents & Models** for local totals. Click the receipt to copy or pull down to tear. An orange menu bar arrow indicates an update. Open the receipt and click **Update & restart**, or go to **Settings → General**.
+
 To upgrade from the terminal, quit the app and rerun the npx command. This also migrates 0.0.1 and 0.0.2 installations. For a persistent command, run `npm install --global @gaoliangim/token-receipt` and then `token-receipt`.
 
 使用终端升级时请先退出应用，再执行上面的 npx 命令。0.0.1 和 0.0.2 用户也可直接升级。需要全局命令时可用 `npm install --global @gaoliangim/token-receipt`，再运行 `token-receipt`。
@@ -25,5 +33,7 @@ To upgrade from the terminal, quit the app and rerun the npx command. This also 
 | `--build` | Build locally and keep using source builds | 从内置源码编译，后续更新继续使用源码 |
 | `--no-open` | Leave the app closed after installation | 安装后不启动 |
 | `--help` | Show command usage | 查看帮助 |
+
+[官网](https://receipt.gaoliang.me/) · [GitHub · 使用说明](https://github.com/gaoliang/token-receipt) · [反馈 / Issues](https://github.com/gaoliang/token-receipt/issues)
 
 MIT

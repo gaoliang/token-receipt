@@ -70,10 +70,10 @@ extension Scene {
         setAccessibilityLabel(paper?.summary ?? L10n.text("Token 小票", "Token Receipt"))
         var actions = [NSAccessibilityCustomAction]()
         for tip in paper?.tips ?? [] {
-            guard let id = tip.connect else { continue }
+            guard let action = tip.action else { continue }
             actions.append(
                 NSAccessibilityCustomAction(name: tip.label) { [weak self] in
-                    self?.owner.connectOrRecover(id)
+                    self?.perform(action)
                     return true
                 })
         }

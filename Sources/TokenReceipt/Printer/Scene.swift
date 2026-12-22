@@ -57,6 +57,7 @@ final class FocusButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     unowned var owner: Machine
     let renderer: Renderer
+    let updateButton = UpdateButton()
     var head = Head()
     var state = PaperState.empty
     var grip: Grip?
@@ -108,6 +109,9 @@ final class FocusButton: NSButton {
         name.isHidden = true
         name.delegate = self
         addSubview(name)
+        updateButton.target = m
+        updateButton.action = #selector(Machine.updateClicked)
+        addSubview(updateButton)
         for k in Key.allCases {
             let b = FocusButton(frame: k.hit)
             b.trigger = { [weak self] in self?.owner.key(k) }
@@ -150,7 +154,7 @@ final class FocusButton: NSButton {
                     cursor: paper.body.printable ? .openHand : .pointingHand)
             }
             if let helpRect { addCursorRect(helpRect, cursor: .pointingHand) }
-            for tip in paper.tips where tip.connect != nil {
+            for tip in paper.tips where tip.action != nil {
                 addCursorRect(paper.surface.projected(tip.box, slot: head.slot), cursor: .pointingHand)
             }
         }
@@ -174,16 +178,18 @@ final class FocusButton: NSButton {
 
     override func rightMouseDown(with e: NSEvent) { owner.openMenu(false) }
 
-    enum PaperAction: Equatable {
-        case main
-        case connect(PlanID)
+    func perform(_ action: PaperAction) {
+        switch action {
+        case .main: owner.key(.main)
+        case .connect(let id): owner.connectOrRecover(id)
+        }
     }
 
     func paperAction(at point: CGPoint) -> PaperAction? {
         guard let paper, state == .resting, paper.surface.contains(point, head.slot) else { return nil }
         for tip in paper.tips {
-            if let id = tip.connect, paper.surface.projected(tip.box, slot: head.slot).contains(point) {
-                return .connect(id)
+            if let action = tip.action, paper.surface.projected(tip.box, slot: head.slot).contains(point) {
+                return action
             }
         }
         return !paper.body.printable && head.main.enabled ? .main : nil
@@ -241,10 +247,7 @@ final class FocusButton: NSButton {
         if let tap = paperTap {
             paperTap = nil
             guard tap == paperAction(at: p) else { return }
-            switch tap {
-            case .main: owner.key(.main)
-            case .connect(let id): owner.connectOrRecover(id)
-            }
+            perform(tap)
             return
         }
         guard state == .grabbing else { return }
@@ -271,7 +274,7 @@ final class FocusButton: NSButton {
         if e.modifierFlags.contains(.command) {
             switch e.charactersIgnoringModifiers {
             case "c": exportReceipt(.copy)
-            case ",": owner.openMenu(false)
+            case ",": owner.key(.settings)
             case "q": NSApp.terminate(nil)
             default: return false
             }

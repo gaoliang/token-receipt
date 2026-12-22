@@ -27,12 +27,15 @@ function inspect(name, data) {
     'Private content in ' + name);
   // The negative URL fixtures intentionally name destinations which must be rejected.
   if (name.startsWith('Tests/') || !/\.(swift|cjs|json)$/.test(name)) return;
-  for (const [url, host] of text.matchAll(/https?:\/\/([\w.-]+)[^\s"'`<>]*/g)) {
+  // The SVG namespace describes the inline XML. Keep checking all actual URLs.
+  const content = name === 'Sources/TokenReceipt/Artwork/Brand.swift' ?
+    text.replace('<svg xmlns="http://www.w3.org/2000/svg"', '<svg') : text;
+  for (const [url, host] of content.matchAll(/https?:\/\/([\w.-]+)[^\s"'`<>]*/g)) {
     const isRelease = name.startsWith('Sources/ReleaseKit/') || name.startsWith('package/');
     const isProvider = name.startsWith('Sources/TokenReceipt/Plans/') || name.startsWith('Sources/ReceiptCore/');
-    const publicHelp = ['fixture.json', 'Release.json', 'package/package.json'].includes(name) &&
-      url.startsWith('https://') && url === config.help;
-    assert((isRelease && releaseHosts.has(host)) || (isProvider && (url === creditEndpoint || url === setupGuide)) || publicHelp,
+    const projectPage = ['fixture.json', 'Release.json', 'package/package.json'].includes(name) &&
+      url.startsWith('https://') && (url === config.help || url === config.website);
+    assert((isRelease && releaseHosts.has(host)) || (isProvider && (url === creditEndpoint || url === setupGuide)) || projectPage,
       'Unexpected host in ' + name);
   }
 }
@@ -69,8 +72,9 @@ const contents = fs.readdirSync(app, { recursive: true }).filter(f => !fs.lstatS
 assert.deepEqual(contents.sort(), [
   'Info.plist', 'MacOS/TokenReceipt', 'Resources/AppIcon.icns', 'Resources/Assets/Help.en.txt',
   'Resources/Assets/Help.txt',
-  'Resources/Assets/Stock.png', '_CodeSignature/CodeResources'
+  'Resources/Assets/Stock.png', 'Resources/LICENSE.txt', '_CodeSignature/CodeResources'
 ]);
+assert.deepEqual(fs.readFileSync(path.join(app, 'Resources/LICENSE.txt')), fs.readFileSync(path.join(base, 'LICENSE')));
 for (const name of contents) {
   const location = path.join(app, name);
   assert(fs.lstatSync(location).isFile());

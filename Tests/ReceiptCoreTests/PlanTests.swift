@@ -61,7 +61,7 @@ func planExamplesDoNotInventBillingHistory(_ plan: PlanID) async throws {
     #expect(result.windows.count == 3 && result.windows[0].fraction == 0.05)
     #expect(result.focus?.fraction == 0.38)
     #expect(result.windows[2].remaining == Measure(45, .credits))
-    #expect(result.plan == "Codex Plus")
+    #expect(result.plan == "ChatGPT Plus")
 }
 
 @Test func unlimitedIsNotOneHundredPercent() async throws {
@@ -189,4 +189,60 @@ func planExamplesDoNotInventBillingHistory(_ plan: PlanID) async throws {
     let reset = try #require(report.focus?.resetsAt)
     #expect(report.valid(report.scope, golden.addingTimeInterval(86400)))
     #expect(!report.valid(report.scope, reset))
+}
+
+@Test func manualGroupsExpireIndependentlyAndKeepProviderOrder() async throws {
+    let short = Int(golden.timeIntervalSince1970) + 120
+    let snapshot = try await snapshot(
+        .antigravity,
+        """
+        {"groups":[
+          {"name":"Gemini Models","buckets":[
+            {"window":"weekly","remaining_fraction":0.72},
+            {"window":"5h","remaining_fraction":0.9,"reset_time":\(short)}]},
+          {"name":"Claude and GPT models","buckets":[
+            {"window":"weekly","remaining_fraction":0,"reset_time":\(short+300)},
+            {"window":"5h","disabled":true,"remaining_fraction":1}]},
+          {"name":"Next model","buckets":[{"window":"daily","remaining_amount":8}]}
+        ]}
+        """)
+    let groups = snapshot.modelAllowances
+    #expect(groups.map { $0.group.shortName } == ["Gemini", "Claude / GPT", "Next model"])
+    #expect(groups.map { $0.windows.count } == [2, 1, 1])
+    let percentages = groups.flatMap { $0.windows }.compactMap(\.fraction).map { $0 * 100 }
+    #expect(percentages == [28, 10, 100])
+    #expect(snapshot.focus?.modelGroup?.shortName == "Claude / GPT")
+    let reset = Date(timeIntervalSince1970: Double(short))
+    let current = try #require(snapshot.currentReading(for: snapshot.scope, at: reset))
+    #expect(current.modelAllowances.map { $0.windows.count } == [1, 1, 1])
+    #expect(current.fetchedAt == snapshot.fetchedAt && snapshot.windows.count == 4)
+    #expect(snapshot.currentReading(for: Scope(), at: reset) == nil)
+    let later = try #require(snapshot.currentReading(for: snapshot.scope, at: reset.addingTimeInterval(301)))
+    #expect(later.modelAllowances.map { $0.group.shortName } == ["Gemini", "Next model"])
+    #expect(later.windows.last?.left == "8")
+}
+
+@Test func passDistinguishesAnIdleWindowFromAnUnknownReset() async throws {
+    let idle = try await snapshot(
+        .vercel,
+        """
+        {"token_pass":{"remaining":"6.35",
+          "window":{"limit":"2","used":"0","started_at":null,"resets_at":null}}}
+        """)
+    let first = try #require(idle.focus)
+    #expect(first.awaitingFirstUse == true && first.resetsAt == nil)
+    #expect(first.fraction == 0 && first.usdLeft == 2)
+    for fields in [
+        #""used":0"#, #""used":0.5,"started_at":null,"resets_at":null"#,
+        #""used":0,"started_at":null"#,
+    ] {
+        let result = try await snapshot(
+            .vercel,
+            """
+            {"token_pass":{"remaining":"6.35","window":{"limit":2,\(fields)}}}
+            """)
+        let window = try #require(result.focus)
+        #expect(window.awaitingFirstUse != true)
+        #expect(window.resetLabel(in: zone) != first.resetLabel(in: zone))
+    }
 }

@@ -10,10 +10,13 @@ import ReleaseKit
     let channel: Channel
     let policy: UpdatePolicy
     private var pendingMigration = false
-    private(set) var installingChannel: Channel?
-    var available: Manifest?
-    var checking = false
-    var installing = false
+    private(set) var installingChannel: Channel? { didSet { machine.updateStatus() } }
+    private(set) var available: Manifest? { didSet { machine.updateStatus() } }
+    // Revalidate a pending offer once on relaunch. Only a verified manifest
+    // in this process is allowed to enable the install action.
+    private var resumedOffer = false
+    var checking = false { didSet { machine.updateStatus() } }
+    var installing = false { didSet { machine.updateStatus() } }
     var automatic = false
     var work: Task<Void, Never>?, id = UUID()
     #if RECEIPT_INTEGRATION
@@ -47,7 +50,7 @@ import ReleaseKit
     }
 
     func due() {
-        guard config != nil, machine.prefs.auto, !checking, !installing else { return }
+        guard let config, machine.prefs.auto, !checking, !installing else { return }
         if pendingMigration {
             guard readiness(automatic: true) == .proceed else { return }
             pendingMigration = false
@@ -55,7 +58,16 @@ import ReleaseKit
             return
         }
         let previous = machine.prefsStore.object(forKey: "lastCheck") as? Date ?? .distantPast
-        if Date().timeIntervalSince(previous) >= 86400 { check(auto: true) }
+        let pending = machine.prefsStore.string(forKey: "updateOfferedTo") == config.version
+        let resume = pending && !resumedOffer
+        if resume || Date().timeIntervalSince(previous) >= 86400 { check(auto: true) }
+    }
+
+    func installOfferedWhenIdle() {
+        guard machine.prefs.auto, machine.prefs.installWhenIdle, !checking, !installing,
+            let available
+        else { return }
+        install(available, auto: true)
     }
 
     func cancelAutomatic() {
@@ -91,7 +103,10 @@ import ReleaseKit
             return
         }
         #if !RECEIPT_INTEGRATION
-            if !migrate { machine.prefsStore.set(Date(), forKey: "lastCheck") }
+            if !migrate {
+                resumedOffer = true
+                machine.prefsStore.set(Date(), forKey: "lastCheck")
+            }
         #endif
         automatic = auto
         checking = true
@@ -111,11 +126,12 @@ import ReleaseKit
                 guard token == id else { return }
                 checking = false
                 available = m
-                machine.scene.head.update = m != nil
-                machine.scene.redrawHead()
-                if auto, let m, machine.prefs.auto {
-                    install(m, auto: true)
-                } else if !auto && m == nil {
+                #if !RECEIPT_INTEGRATION
+                    machine.prefsStore.set(m == nil ? nil : config.version, forKey: "updateOfferedTo")
+                #endif
+                if auto {
+                    installOfferedWhenIdle()
+                } else if m == nil {
                     machine.alert(L10n.text("已是最新版本", "You're up to date"), "Token Receipt " + config.version)
                 }
             } catch {
@@ -133,7 +149,8 @@ import ReleaseKit
     func readiness(automatic: Bool) -> Readiness {
         if automatic && (!machine.prefs.auto || machine.ride != nil) { return .cancel }
         guard
-            (!automatic || !machine.visible) && machine.ride == nil && !machine.finishing
+            (!automatic || (!machine.visible && machine.settingsWindow == nil)) && machine.ride == nil
+                && !machine.finishing
                 && !machine.exporter.busy && machine.menuDepth == 0 && machine.dialogDepth == 0
                 && !machine.scene.busy && !machine.scene.head.editing && machine.scene.state != .feeding
                 && machine.calibrator == nil && machine.antigravitySetup == nil
@@ -212,6 +229,7 @@ import ReleaseKit
     /// new interactions. Signature checks and the child handshake can take seconds.
     private func commit(_ candidate: URL, to target: URL, identity: Identity) async throws {
         automatic = false
+        machine.settingsWindow?.close()
         let wasEnabled = machine.status.button?.isEnabled ?? true
         let ignoredEvents = machine.panel.ignoresMouseEvents
         machine.status.button?.isEnabled = false
@@ -232,37 +250,55 @@ import ReleaseKit
 
 extension Machine {
     var releaseEnabled: Bool { updates.config != nil }
-    var publicHelp: URL? {
-        guard let link = updates.config?.help, let url = URL(string: link), url.scheme == "https",
+    var publicHelp: URL? { webLink(updates.config?.help) }
+    var website: URL? { webLink(updates.config?.website) }
+
+    private func webLink(_ link: String?) -> URL? {
+        guard let link, let url = URL(string: link), url.scheme == "https",
             url.host != nil, url.user == nil, url.password == nil
         else { return nil }
         return url
     }
 
-    func updateMenu(_ menu: NSMenu) {
-        menu.item(
-            L10n.text("自动更新", "Automatic updates"), "arrow.triangle.2.circlepath",
-            on: releaseEnabled && prefs.auto, enabled: releaseEnabled
-        ) {
-            self.prefs.auto.toggle()
-            if !self.prefs.auto { self.updates.cancelAutomatic() } else { self.updates.due() }
-        }
+    var updateTitle: String {
         var title =
             L10n.text("检查更新 · ", "Check for updates · ")
             + (updates.config?.version ?? L10n.text("开发版", "Development"))
-        if let m = updates.available { title = L10n.text("安装 v", "Install v") + m.version }
+        if let m = updates.available {
+            title = L10n.text("更新到 v\(m.version) 并重启", "Update to v\(m.version) & restart")
+            if ride != nil || finishing {
+                title = L10n.text("打表结束后可更新至 v", "Update after trip · v") + m.version
+            }
+        }
         if updates.checking { title = L10n.text("正在检查更新…", "Checking for updates…") }
         if updates.installing {
+            if updates.automatic && (visible || settingsWindow != nil) {
+                return L10n.text("收起小票并关闭设置后自动更新", "Close receipt and settings to update")
+            }
             title =
                 updates.installingChannel == .source
                 ? L10n.text("正在编译更新…", "Building update…")
                 : L10n.text("正在安装更新…", "Installing update…")
         }
+        return title
+    }
+
+    var canUpdate: Bool {
+        releaseEnabled && !updates.checking && !updates.installing
+            && (updates.available == nil || (ride == nil && !finishing))
+    }
+
+    @objc func updateClicked() {
+        guard canUpdate else { return }
+        interact()
+        updates.check(auto: false)
+    }
+
+    func updateMenu(_ menu: NSMenu) {
         menu.item(
-            title, "arrow.down.circle", enabled: releaseEnabled && !updates.checking && !updates.installing
-        ) {
-            self.updates.check(auto: false)
-        }
+            updateTitle, updates.available == nil ? "arrow.down.circle" : "arrow.down.circle.fill",
+            enabled: canUpdate
+        ) { self.updateClicked() }
     }
 }
 

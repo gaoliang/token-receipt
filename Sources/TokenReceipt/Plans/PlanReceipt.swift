@@ -16,30 +16,33 @@ extension Pen {
             ? L10n.text("快照导入于 ", "Imported ") + time : source.title + "  ·  " + time
         text(subtitle, 151, 99, 11.5, .medium, .center, 254, ink, true)
         dash(115)
-        text(title, 24, 138, 19, .heavy, .left, 163)
+        let x = brand(PlanID(rawValue: snapshot.scope.providerID)?.brand, y: 138, size: 19)
+        text(title, x, 138, 19, .heavy, .left, 187 - x)
         let caption =
             snapshot.restricted == true ? L10n.text("已受限", "RESTRICTED") : L10n.text("剩余额度", "QUOTA LEFT")
         text(caption, 278, 138, 11, .bold, .right, 88, ink, true, 0.5)
-        text(focus.title, 24, 165, 13, .semibold, .left, 138)
+        text(focus.descriptor?.compactTitle ?? focus.title, 24, 165, 13, .semibold, .left, 138)
         text(snapshot.restricted == true ? "—" : focus.left, 278, 164, 24, .bold, .right, 112, ink, true)
         label = [title, subtitle, caption, focus.title, focus.left].joined(separator: " · ")
         for y in [layout.table - 3, layout.table] { fill(boxRect(24, y, 254, 0.78)) }
         for (index, window) in snapshot.windows.enumerated() {
             let y = layout.table + Double(index) * layout.detail
-            text(window.title, 24, y + 18, 13, .semibold, .left, 175)
+            var left = 24.0
+            for mark in window.modelGroup?.brands ?? [] { left = brand(mark, x: left, y: y + 18, size: 12) }
+            text(
+                window.descriptor?.compactTitle ?? window.title, left, y + 18, 13, .semibold, .left,
+                199 - left)
             text(window.left, 278, y + 18, 14.5, .bold, .right, 76, ink, true)
             let reset = window.resetLabel(in: snapshot.tz)
             let details: String
+            allowanceBar(window.fraction.map { 1 - double($0) }, y + 33)
             if let used = window.fraction {
-                allowanceBar(max(0, 1 - double(used)), y + 33)
                 if let cap = window.limit, cap.unit == .money("USD") {
                     details = L10n.text("上限 ", "Limit ") + money(cap.amount)
                 } else {
                     details = L10n.text("已用 ", "Used ") + percent(used)
                 }
             } else {
-                // An unknown denominator is not an empty progress bar.
-                for i in 0..<64 { fill(boxRect(24 + Double(i) * 4, y + 37, 1.5, 1.5), ink, 0.56) }
                 details = L10n.text("未提供比例", "No percentage")
             }
             text(details, 24, y + 55, 11.3, .medium, .left, 108, ink, true)
@@ -61,7 +64,12 @@ extension Pen {
         }
     }
 
-    func allowanceBar(_ remaining: Double, _ y: Double) {
+    func allowanceBar(_ remaining: Double?, _ y: Double) {
+        // A dashed rule distinguishes an unknown denominator from an exhausted allowance.
+        guard let remaining else {
+            for i in 0..<64 { fill(boxRect(24 + Double(i) * 4, y + 4, 1.5, 1.5), ink, 0.56) }
+            return
+        }
         // One block per five percentage points, with fractional ink in the last block.
         let blocks = 20
         let pitch = 256.0 / Double(blocks)

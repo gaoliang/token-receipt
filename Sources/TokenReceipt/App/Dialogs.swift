@@ -29,7 +29,12 @@ extension Machine {
             dialogDepth -= 1
             if restore && dialogDepth == 0 && visible {
                 resize()
-                panel.makeKeyAndOrderFront(nil)
+                if let settingsWindow {
+                    panel.order(.below, relativeTo: settingsWindow.windowNumber)
+                    settingsWindow.makeKeyAndOrderFront(nil)
+                } else {
+                    panel.makeKeyAndOrderFront(nil)
+                }
                 status.button?.highlight(true)
                 settled()
             }
@@ -46,11 +51,13 @@ extension Machine {
         _ = modal(prompt)
     }
 
+    var helpTitle: String {
+        let title = L10n.text("说明与反馈", "Help & Feedback")
+        return publicHelp == nil ? title : title + " · GitHub"
+    }
+
     func help() {
-        if releaseEnabled, let url = publicHelp {
-            NSWorkspace.shared.open(url)
-            return
-        }
+        if let url = publicHelp, NSWorkspace.shared.open(url) { return }
         let local = asset(L10n.text("Help.txt", "Help.en.txt")).flatMap {
             try? String(contentsOf: $0, encoding: .utf8)
         }
@@ -95,6 +102,7 @@ extension Machine {
                 self?.prefs.calibration = point
             }
             self?.calibrator = nil
+            self?.settingsWindow?.refresh()
         }
     }
 }

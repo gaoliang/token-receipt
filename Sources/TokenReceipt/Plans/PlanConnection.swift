@@ -59,12 +59,11 @@ import ReceiptCore
             ?? readings.first { $0.scope == active?.ledger.scope } ?? readings.first
     }
 
-    var overview: PlanOverview {
-        PlanOverview(
-            rows: live.map {
-                PlanOverview.Row(
-                    id: $0.id, snapshot: $0.ledger.valid, failure: $0.failure, fetching: $0.task != nil)
-            })
+    var overviewRows: [PlanOverview.Row] {
+        live.map {
+            PlanOverview.Row(
+                id: $0.id, snapshot: $0.ledger.valid, failure: $0.failure, fetching: $0.task != nil)
+        }
     }
     subscript(id: PlanID) -> PlanConnection? { sources[id] }
 

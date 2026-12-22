@@ -40,6 +40,7 @@ package struct Identity: Decodable, Sendable {
     package let publicKey: String
     package let minimumOS: String
     package let help: String
+    package let website: String?
     package var valid: Bool {
         func matches(_ s: String, _ pattern: String) -> Bool {
             s.range(of: pattern, options: .regularExpression)?.isEmpty == false && !s.contains("\n")

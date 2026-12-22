@@ -362,23 +362,21 @@ extension Pen {
         for (index, change) in changes.enumerated() {
             let y = top + Double(index) * 50
             let title = change.plan.title
-            let window: String
+            var window = change.modelWindow?.compactTitle ?? ""
             let value: String
             switch change.reading {
             case .remaining(let start, let end):
-                window = start.title + L10n.text(" · 剩余", " · Left")
+                if change.modelWindow == nil { window = start.title + L10n.text(" · 剩余", " · Left") }
                 value = start.left + " → " + end.left
             case .changedWindow:
-                window = ""
                 value = L10n.text("额度窗口已变化，无法比较", "Allowance window changed")
             case .missingStart:
-                window = ""
                 value = L10n.text("未读取到起始额度", "Starting reading unavailable")
             case .missingEnd:
-                window = ""
                 value = L10n.text("未读取到结束额度", "Ending reading unavailable")
             }
-            text(title, 24, y + 15, 13.5, .bold, .left, 127)
+            let x = brand(change.plan.brand, y: y + 15, size: 14)
+            text(title, x, y + 15, 13.5, .bold, .left, 151 - x)
             text(
                 window, 278, y + 15, 11, .medium, .right, 122, ink, false, 0, nil, 1, overflow: .truncateTail)
             text(value, 24, y + 35, 14.5, .semibold, .left, 254, ink, true)

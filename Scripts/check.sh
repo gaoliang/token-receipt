@@ -18,8 +18,14 @@ if [[ ${1:-} == --ui ]]; then
         test -s "$output/Plans.png"
         test -s "$output/FirstRun.png"
         test -s "$output/Reconnect.png"
+        test -s "$output/Grouping.png"
+        test -s "$output/Combined.png"
+        test -s "$output/Agents.png"
+        test -s "$output/Gateway.png"
+        test -s "$output/Activity.png"
+        test -s "$output/Sections.png"
     done
-    swift run TokenReceipt --smoke-test --language zh-Hans
+    swift run TokenReceipt --smoke-test --language zh-Hans --settings-proofs .build/proof/settings
     # The renderers use independent clocks. Run both even if a display is
     # unavailable, and preserve any failed check in the script's exit status.
     result=0

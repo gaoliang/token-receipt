@@ -5,7 +5,9 @@ package enum PlanID: String, Codable, Sendable, CaseIterable {
 
     package var title: String {
         switch self {
-        case .codex: return "Codex"
+        // The stable source ID names the client used to read this subscription.
+        // Codex is also an independent source of local session statistics.
+        case .codex: return "ChatGPT"
         case .antigravity: return "Antigravity"
         case .vercel: return "Vercel Token Pass"
         }
@@ -60,6 +62,7 @@ extension UsageWindow {
     }
 
     package func resetLabel(in tz: TimeZone) -> String {
+        if awaitingFirstUse == true { return L10n.text("首次使用后开始计时", "Starts on first use") }
         guard let resetsAt else { return L10n.text("重置时间未知", "No reset reported") }
         return L10n.text("重置 ", "Resets ") + dateText(resetsAt, "MM/dd HH:mm", tz)
     }
@@ -84,7 +87,9 @@ extension UsageSnapshot {
         if origin == .file { return L10n.text("快照", "Snapshot") }
         if restricted == true { return L10n.text("已受限", "Restricted") }
         guard let focus else { return "—" }
-        let qualifier = scope.providerID == PlanID.vercel.rawValue ? focus.title + " " : ""
+        let qualifier =
+            scope.providerID == PlanID.vercel.rawValue
+            ? focus.title + " " : (focus.modelGroup?.shortName).map { $0 + " " } ?? ""
         return qualifier + L10n.text("剩 ", "") + focus.left + L10n.text("", " left")
     }
 }
@@ -93,7 +98,7 @@ package enum PlanError: Error, Equatable {
     case missingTool, unavailable, invalid, timedOut, noPass, authentication, expired
     package var message: String {
         switch self {
-        case .missingTool: return L10n.text("未检测到客户端，请检查订阅设置", "Client not found. Check the Plans menu.")
+        case .missingTool: return L10n.text("未检测到客户端，请检查小票设置", "Client not found. Check Receipt Settings.")
         case .unavailable: return L10n.text("暂时无法读取额度，请检查连接", "Cannot read limits. Check your connection.")
         case .invalid: return L10n.text("未识别到有效额度数据", "No recognizable quota data")
         case .timedOut: return L10n.text("读取超时，请稍后再试", "Request timed out. Try again later.")

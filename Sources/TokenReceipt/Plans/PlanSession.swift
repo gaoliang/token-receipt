@@ -54,8 +54,8 @@ extension Machine {
     func selectPlan(_ source: PlanProvider) {
         guard canSelectPlan else { return }
         if usingDemoLedger { demoLedger.reset() }
-        showingPlanDetails = false
         plans.add(source, at: initialClock)
+        showingPlanDetails = source.origin == .file
         rememberPlans()
         invalidatePaper()
         if showingOverview, let added = plans.active {
@@ -141,13 +141,17 @@ extension Machine {
     }
 
     func viewOverview() {
-        guard canSelectPlan, let live = plans.live.first else { return }
-        if plans.active?.provider.origin != .live { plans.focus(live.id) }
+        guard canSelectPlan, hasAgents || !plans.live.isEmpty else { return }
+        if plans.active?.provider.origin != .live, let live = plans.live.first { plans.focus(live.id) }
         showingPlanDetails = false
         invalidatePaper()
         latest = ledger.valid
         show()
         updateStatus()
+    }
+
+    var overviewSources: OverviewSources {
+        OverviewSources(rows: plans.overviewRows, agents: prefs.agents, activity: localActivity)
     }
 
     /// Recompute from independent connection states after a drag or modal
@@ -157,7 +161,7 @@ extension Machine {
             open || scene.paper?.body.taxi != true,
             menuDepth == 0, dialogDepth == 0, open || scene.state == .resting
         else { return }
-        let overview = plans.overview
+        let overview = overviewSources.receipt(prefs.display)
         if !open, case .overview(let old) = scene.paper?.body, old == overview { return }
         let paper = Paper(
             .overview(overview), prefs.items, prefs.roll, seed ?? daily?.seed ?? .random(in: .min ... .max))
@@ -169,11 +173,13 @@ extension Machine {
     func showPlan() {
         defer { deliverQuotaWarnings() }
         if showingOverview {
+            refreshAgents()
             pollPlan()
             updateOverview(open: true)
             return
         }
-        if let latest, latest.valid(ledger.scope, ledger.now), planFailure == nil {
+        if let latest = ledger.valid, planFailure == nil {
+            self.latest = latest
             if let daily, case .daily(let displayed, _) = daily.body, displayed == latest {
                 scene.load(daily)
             } else {
@@ -197,7 +203,14 @@ extension Machine {
             if connection.id == .vercel && connection.failure == .authentication { continue }
             let expired = session.cached != nil && session.valid == nil
             if connection.manual {
-                if expired { fail(.expired, on: connection) }
+                if expired {
+                    fail(.expired, on: connection)
+                } else if connection === plans.active, connection.failure == nil, let current = session.valid,
+                    current != latest
+                {
+                    if showingOverview { latest = current } else { receivePlan(current) }
+                    updateStatus()
+                }
                 continue
             }
             let elapsed = session.now.timeIntervalSince(session.lastAttempt ?? .distantPast)

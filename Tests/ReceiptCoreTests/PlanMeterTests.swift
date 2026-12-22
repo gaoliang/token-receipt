@@ -83,3 +83,56 @@ private func usage(_ tokens: Int, _ day: String = "2026-12-22") -> AccountActivi
         #expect(Layout(trip, []).table == 118)
     }
 }
+
+@Test func tripMatchesEveryModelWindowAcrossProviderReordering() async throws {
+    let provider = PlanProvider(.antigravity) { date in
+        let opening = """
+            {"groups":[
+              {"name":"A","buckets":[{"window":"5h","remaining_fraction":0.82},{"window":"weekly","remaining_fraction":0.23}]},
+              {"name":"B","buckets":[{"window":"weekly","remaining_fraction":0}]}
+            ]}
+            """
+        let closing = """
+            {"groups":[
+              {"name":"B","buckets":[{"window":"weekly","remaining_fraction":0}]},
+              {"name":"A","buckets":[{"window":"weekly","remaining_fraction":0.21},{"window":"5h","remaining_fraction":0.78}]}
+            ]}
+            """
+        return Data((date == golden ? opening : closing).utf8)
+    }
+    let end = golden.addingTimeInterval(600)
+    let a = try await provider.snapshot(Query(provider.scope, golden))
+    var b = try await provider.snapshot(Query(provider.scope, end))
+    let ride = Ride(provider.scope, golden, [.plans])
+    func settle(_ last: UsageSnapshot) throws -> [PlanChange.Reading] {
+        let trip = ride.settlePlans(
+            [.antigravity], from: [.antigravity: a], to: [.antigravity: last], at: end)
+        return try #require(trip.planChanges).map(\.reading)
+    }
+    #expect(
+        try settle(b) == [
+            .remaining(a.windows[0], b.windows[2]),
+            .remaining(a.windows[1], b.windows[1]),
+            .remaining(a.windows[2], b.windows[0]),
+        ])
+    b.windows.removeLast()
+    #expect(
+        try settle(b) == [
+            .changedWindow, .remaining(a.windows[1], b.windows[1]), .remaining(a.windows[2], b.windows[0]),
+        ])
+}
+
+@Test func tripCanOpenAnIdleTokenPassWindow() async throws {
+    let provider = PlanProvider(.vercel) { date in
+        let start = Int(golden.timeIntervalSince1970) + 30
+        let idle = #"{"limit":"2","used":0,"started_at":null,"resets_at":null}"#
+        let active = #"{"limit":"2","used":"0.30","started_at":\#(start),"resets_at":\#(start+18000)}"#
+        return Data(#"{"token_pass":{"remaining":"8","window":\#(date == golden ? idle : active)}}"#.utf8)
+    }
+    let end = golden.addingTimeInterval(60)
+    let a = try await provider.snapshot(Query(provider.scope, golden))
+    let b = try await provider.snapshot(Query(provider.scope, end))
+    let trip = Ride(provider.scope, golden, [.plans]).settlePlans(
+        [.vercel], from: [.vercel: a], to: [.vercel: b], at: end)
+    #expect(trip.planChanges?.first?.reading == .remaining(a.windows[0], b.windows[0]))
+}

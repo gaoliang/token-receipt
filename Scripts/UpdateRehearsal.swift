@@ -87,16 +87,25 @@
                         config.build == 1, rollback || mode == Data("upgrade".utf8)
                     else { throw ReleaseError("Invalid update scenario") }
 
-                    // Invoke the same two actions as the app menu. A successful
-                    // handoff terminates this process directly in Updates.install.
-                    updates.check(auto: false)
+                    // The daily check offers a signed version. Only clicking
+                    // the visible banner should begin this install.
+                    prefs.auto = true
+                    prefs.installWhenIdle = false
+                    updates.check(auto: true)
                     await updates.work?.value
                     if let error = updates.rehearsalError { throw error }
-                    guard updates.available?.version == "0.0.2" else {
+                    resize()
+                    let banner = scene.updateButton
+                    guard updates.available?.version == "0.0.2", canUpdate, !updates.installing,
+                        !banner.isHidden, banner.isEnabled, scene.head.update,
+                        banner.title.contains("0.0.2"), scene.bounds.contains(banner.frame),
+                        status.button?.toolTip?.contains("0.0.2") == true,
+                        makeMenu().items[1].title == banner.title
+                    else {
                         throw ReleaseError("Update was not offered")
                     }
                     print("Found 0.0.2. Building the verified update.")
-                    updates.check(auto: false)
+                    banner.performClick(nil)
                     await updates.work?.value
                     guard rollback, updates.rehearsalError != nil else {
                         throw updates.rehearsalError ?? ReleaseError("Unexpected handoff result")
