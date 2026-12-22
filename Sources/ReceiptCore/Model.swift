@@ -209,6 +209,7 @@ package struct UsageSnapshot: Sendable, Codable, Equatable {
     package var extraMonth: Decimal?
     package var extraLeft: Decimal?
     package var windows: [UsageWindow] = []
+    package var accountActivity: AccountActivity?
     package var tools: [Tool]?
     package var hours: [Bucket] = []
     package var days: [Bucket] = []
@@ -334,6 +335,7 @@ package struct Trip: Sendable, Codable {
     package var completed: Int?
     package var reason: String?
     package var countReason: String?
+    package var planChanges: [PlanChange]?
     package var zoneID = "Asia/Shanghai"
     package var tz: TimeZone { TimeZone(identifier: zoneID) ?? zone }
 
@@ -469,6 +471,13 @@ package struct Layout {
     }
 
     package init(_ t: Trip, _ o: Set<Item>) {
+        if let changes = t.planChanges {
+            table = t.tokens == nil ? 118 : 141
+            detail = Double(changes.count) * 50
+            foot = table + detail
+            height = foot + (o.contains(.footer) ? 116 : 44)
+            return
+        }
         table = o.contains(.activity) ? 141 : 118
         detail = o.contains(.tools) && (t.total ?? 0) > 0 ? 12 + 20 * Double(max(1, t.tools?.count ?? 0)) : 0
         mid = table + 23 + detail

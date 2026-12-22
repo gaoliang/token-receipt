@@ -3,26 +3,31 @@ import ReceiptCore
 
 extension Machine {
     func remember<T: Encodable>(_ value: T, _ key: String) {
-        guard !testing else { return }
         prefsStore.set(try? JSONEncoder().encode(value), forKey: key)
     }
 
     func recall<T: Decodable>(_ key: String) -> T? {
-        guard !testing, let data = prefsStore.data(forKey: key) else { return nil }
+        guard let data = prefsStore.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(T.self, from: data)
     }
 
     func boot() {
-        stamps = recall("marks") ?? MarkBook()
-        reminders = recall("alerts") ?? Alerts()
-        let initial = argument("--scenario").flatMap(Scenario.init(rawValue:)) ?? .standard
-        ledger.clock = MockClock(initialClock)
-        ledger.configure(initial, initialClock, prefs.plan)
-        restoreRide()
+        if demo {
+            stamps = recall("marks") ?? MarkBook()
+            reminders = recall("alerts") ?? Alerts()
+            let initial = argument("--scenario").flatMap(Scenario.init(rawValue:)) ?? .standard
+            demoLedger.configure(initial, initialClock, prefs.plan)
+            restoreRide()
+        } else {
+            if let saved: MeterRecovery = recall("meter"), saved.ride.scope.providerID == "mock" {
+                prefsStore.removeObject(forKey: "meter")
+            }
+        }
         if ride == nil, !testing { restorePlans() }
+        if meteringPlans { restorePlanMeter() }
         since = ledger.now
         updateStatus()
-        if !ledger.scenario.fault
+        if !needsSetup && !ledger.scenario.fault
             && (hasPlan || !prefs.fields.isEmpty || prefs.hour != nil || args.contains("--show") || testing)
         {
             refresh(.startup)
@@ -77,10 +82,16 @@ extension Machine {
         case .help: help()
         case .refresh: refresh(.manual)
         case .main:
-            if scene.paper?.body.taxi == true {
+            if needsSetup || scene.head.main == .connect {
+                openSources()
+            } else if scene.paper?.body.taxi == true {
                 back()
             } else if case .error = scene.paper?.body {
                 retry()
+            } else if case .overview(let overview) = scene.paper?.body, let id = overview.retryTarget {
+                connectOrRecover(id)
+            } else if showingOverview {
+                updateOverview(open: true)
             } else if let p = scene.paper ?? daily {
                 scene.load(p)
             } else {
@@ -99,6 +110,10 @@ extension Machine {
         syncMeter()
         if finishing { return }
         sample = false
+        if needsSetup {
+            showWelcome()
+            return
+        }
         if hasPlan {
             showPlan()
             return
@@ -135,6 +150,10 @@ extension Machine {
     func back() {
         sample = false
         if !visible { reveal() }
+        if hasPlan {
+            showPlan()
+            return
+        }
         if let s = ledger.valid, !ledger.scenario.fault {
             if let daily, case .daily(let data, _) = daily.body, data.revision == s.revision {
                 scene.load(rebuild(daily))
@@ -147,7 +166,7 @@ extension Machine {
     }
 
     func sampleTicket() {
-        guard !finishing, !hasPlan else { return }
+        guard !finishing, usingDemoLedger else { return }
         interact()
         reveal()
         sample = true
@@ -186,7 +205,7 @@ extension Machine {
     }
 
     func change(_ scenario: Scenario, _ at: Date? = nil) {
-        guard ride == nil, !finishing, !scene.busy, !exporter.busy else { return }
+        guard demo, ride == nil, !finishing, !scene.busy, !exporter.busy else { return }
         let leavingPlans = hasPlan
         if leavingPlans {
             plans.clear()
@@ -243,6 +262,12 @@ extension Machine {
     }
 
     func retry() {
+        if let active = plans.active, active.provider.origin == .live,
+            active.failure == .authentication || active.failure == .missingTool
+        {
+            connectOrRecover(active.id)
+            return
+        }
         if hasPlan {
             refreshPlan(.manual)
             return
@@ -256,6 +281,10 @@ extension Machine {
     enum Request { case startup, open, manual, poll, step }
 
     func refresh(_ why: Request) {
+        if needsSetup {
+            if why == .manual { showWelcome() }
+            return
+        }
         if hasPlan {
             refreshPlan(why)
             return
@@ -349,6 +378,11 @@ extension Machine {
 
     func settled() {
         defer { if hasPlan { deliverQuotaWarnings() } }
+        guard scene.paper?.body.taxi != true else { return }
+        if showingOverview {
+            updateOverview()
+            return
+        }
         if hasPlan, visible, scene.state == .resting, planFailure != nil, scene.paper?.body.printable == true
         {
             scene.load(planErrorPaper(), feed: false)
@@ -380,6 +414,7 @@ extension Machine {
 
     @objc func wake() {
         updates.due()
+        guard !needsSetup else { return }
         if hasPlan {
             pollPlan()
             return

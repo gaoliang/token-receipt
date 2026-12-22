@@ -8,6 +8,7 @@ typedef struct {
 } Pose;
 enum {
   columns = 96,
+  cutterTeeth = columns / 2,
   maxRows = 217,
   vertexCount = 97 * 218,
   indexCount = 96 * 217 * 6
@@ -18,6 +19,6 @@ int mesh(Vertex *out, Pose state, double length, double progress, double scale,
 void triangles(uint16_t *indices);
 void raster(uint8_t *rgba, int w, int h, const Vertex *v, int rows,
             const uint8_t *texture, int tw, int th);
-void ripTop(uint8_t *rgba, int w, int h);
+void ripTop(uint8_t *rgba, int w, int h, double scale);
 void imprint(uint8_t *paper, const uint8_t *ink, int w, int h, int limit,
              uint32_t seed, int white);

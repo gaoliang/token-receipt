@@ -14,16 +14,23 @@ func pause(_ seconds: Double) async throws { try await Task.sleep(nanoseconds: U
 extension Machine {
     func smoke() {
         Task { @MainActor in
+            let status: Int32
             do {
-                try await exercise()
-                if let p = exporter.board as? Paste { p.board.releaseGlobally() }
-                try? FileManager.default.removeItem(at: temporary)
+                if demo {
+                    try await exercise()
+                } else {
+                    try await exerciseOnboarding()
+                }
                 print("SMOKE OK")
-                exit(0)
+                status = 0
             } catch {
                 print("SMOKE FAILED", error)
-                exit(1)
+                status = 1
             }
+            prefsStore.removePersistentDomain(forName: testDomain)
+            if let p = exporter.board as? Paste { p.board.releaseGlobally() }
+            try? FileManager.default.removeItem(at: temporary)
+            exit(status)
         }
     }
 
@@ -47,7 +54,9 @@ extension Machine {
         try check(
             panel.isVisible && panel.canBecomeKey && panel.firstResponder === scene
                 && !panel.isOpaque && !panel.hasShadow && status.button?.window != nil, "原生状态项与透明面板")
-        try check(receivedFocus || panel.isKeyWindow, "手动打开收到键盘焦点")
+        // A locked console can display the panel without granting focus.
+        // Still run the independent interaction checks before reporting it.
+        let manualFocus = receivedFocus || panel.isKeyWindow
         try await pause(1.7)
         try check(view.state == .resting && !view.tickActive, "出纸停止逐帧工作")
         #if DEBUG
@@ -282,6 +291,7 @@ extension Machine {
             "关闭面板无残留")
         try exerciseLanguages()
         try await exercisePlans()
+        try check(manualFocus, "手动打开收到键盘焦点")
     }
 
     private func exerciseLanguages() throws {

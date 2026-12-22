@@ -91,5 +91,14 @@ void imprint(uint8_t *paper, const uint8_t *ink, int w, int h, int limit,
         out[k] = fminf(out[3], a0 * (base + (tone - base) * c) + .5f);
       }
     }
+    // Feather the outer two texels of the 3x master before CPU or GPU sampling.
+    for (int x = 0; x < 2 && x < w / 2; x++) {
+      uint8_t *left = paper + y * stride + 4 * x;
+      uint8_t *right = paper + y * stride + 4 * (w - 1 - x);
+      for (int k = 0; k < 4; k++) {
+        left[k] = (left[k] * x + 1) / 2;
+        right[k] = (right[k] * x + 1) / 2;
+      }
+    }
   }
 }

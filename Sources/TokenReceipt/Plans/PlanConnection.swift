@@ -49,6 +49,23 @@ import ReceiptCore
     private var sources = [PlanID: PlanConnection]()
     private(set) var active: PlanConnection?
     var all: [PlanConnection] { PlanID.allCases.compactMap { sources[$0] } }
+    var live: [PlanConnection] { all.filter { $0.provider.origin == .live } }
+
+    /// A restricted account takes precedence. Never rank unlike units
+    /// (e.g. a dollar balance against a remaining percentage).
+    var preferredReading: UsageSnapshot? {
+        let readings = live.filter { $0.failure == nil }.compactMap { $0.ledger.valid }
+        return readings.first { $0.restricted == true }
+            ?? readings.first { $0.scope == active?.ledger.scope } ?? readings.first
+    }
+
+    var overview: PlanOverview {
+        PlanOverview(
+            rows: live.map {
+                PlanOverview.Row(
+                    id: $0.id, snapshot: $0.ledger.valid, failure: $0.failure, fetching: $0.task != nil)
+            })
+    }
     subscript(id: PlanID) -> PlanConnection? { sources[id] }
 
     @discardableResult

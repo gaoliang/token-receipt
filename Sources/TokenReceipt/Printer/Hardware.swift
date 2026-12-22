@@ -32,10 +32,11 @@ enum Skin: String, Codable, CaseIterable {
 }
 
 enum PrimaryAction {
-    case reprint, back, retry, loading
+    case connect, reprint, back, retry, loading
 
     var title: String {
         switch self {
+        case .connect: return L10n.text("接入", "Connect")
         case .reprint: return L10n.text("补打", "Reprint")
         case .back: return L10n.text("返回", "Back")
         case .retry: return L10n.text("重试", "Retry")
@@ -44,7 +45,13 @@ enum PrimaryAction {
     }
 
     var enabled: Bool { self != .loading }
-    var symbol: String { self == .back ? "arrow.uturn.backward" : "printer.fill" }
+    var symbol: String {
+        switch self {
+        case .connect: return "plus"
+        case .back: return "arrow.uturn.backward"
+        default: return "printer.fill"
+        }
+    }
 }
 
 enum Key: CaseIterable {
@@ -81,6 +88,7 @@ struct Dial: Equatable {
     var status = L10n.text("取数中", "Loading")
     var finishing = false
     var stats = true
+    var planLabel: String?
 }
 
 struct Head {
@@ -134,7 +142,9 @@ struct Head {
             p.shadow(0, 4, 0.55, 0xff8d15) {
                 let state = dial.finishing ? L10n.text("结单中", "Ending") : L10n.text("打表中", "Meter")
                 p.text(state, 66, 34, 11.5, .bold, .center, 42, 0xffbe4b)
-                p.text(dial.price, 118, 34, 15.5, .heavy, .center, 59, 0xffbe4b, true, -0.45)
+                p.text(
+                    dial.planLabel == nil ? dial.price : dial.duration, 118, 34, 15.5, .heavy, .center, 59,
+                    0xffbe4b, true, -0.45)
             }
         } else {
             for dy in [0.8, 0] {
@@ -354,7 +364,10 @@ extension Pen {
             }
             text(d.duration, 21, d.stats ? 46 : 56, 23, .bold, .left, 136, amber, true)
             text(d.price, 299, d.stats ? 46 : 56, 23, .heavy, .right, 137, amber, true)
-            if d.stats {
+            if let label = d.planLabel {
+                text(L10n.text("已用时间", "Elapsed"), 21, 70, 13, .bold, .left, 141, amber, true)
+                text(label, 299, 70, 13, .bold, .right, 136, amber, true)
+            } else if d.stats {
                 text(d.tokens + L10n.text(" Token", " tokens"), 21, 70, 13, .bold, .left, 141, amber, true)
                 let count = L10n.text("完成 " + d.count + " 次", "Sessions " + d.count)
                 text(count, 299, 70, 13, .bold, .right, 136, amber, true)

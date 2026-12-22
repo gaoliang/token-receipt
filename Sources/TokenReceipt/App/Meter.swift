@@ -47,6 +47,10 @@ struct MeterRecovery: Codable {
 extension Machine {
     func persistRide() {
         guard !testing else { return }
+        if meteringPlans {
+            savePlanTimer()
+            return
+        }
         guard let ride else {
             prefsStore.removeObject(forKey: "meter")
             return
@@ -86,10 +90,14 @@ extension Machine {
     }
 
     func startMeter() {
-        guard ledger.scope.providerID == "mock", ride == nil, !finishing else { return }
+        guard canMeter, ride == nil, !finishing else { return }
         meterReads.reset()
         updates.cancelAutomatic()
         interact()
+        if meteringPlans {
+            startPlanMeter()
+            return
+        }
         var fields: Set<Field> = [.today]
         if prefs.items.contains(.tools) { fields.insert(.tools) }
         if prefs.items.contains(.activity) { fields.insert(.activity) }
@@ -138,7 +146,7 @@ extension Machine {
     }
 
     func refreshMeter() {
-        guard let r = ride, running, r.scope == ledger.scope, let origin = r.origin,
+        guard !meteringPlans, let r = ride, running, r.scope == ledger.scope, let origin = r.origin,
             origin.total != nil || origin.tokens != nil || origin.completed != nil
         else { return }
         let time = ledger.now
@@ -166,19 +174,25 @@ extension Machine {
             meterTimer = nil
             return
         }
-        let t = r.settle(r.last, ledger.now).localized
-        let loading = L10n.text("取数中", "Loading")
-        let price = r.origin == nil ? loading : money(t.total)
-        let updated = r.last.map { dateText($0.at, "HH:mm:ss", t.tz) + L10n.text(" 更新", " updated") }
-        let status =
-            finishing
-            ? L10n.text("正在结单…", "Finishing…")
-            : (updated.map { t.reason ?? $0 + L10n.text(" · 含同期任务，账单可能延迟", " · All tasks, bills may lag") }
-                ?? loading)
-        scene.head.dial = Dial(
-            name: r.name, price: price, duration: elapsed(t.end.timeIntervalSince(r.start)),
-            tokens: countText(t.tokens), count: t.completed.map(String.init) ?? "—", status: status,
-            finishing: finishing, stats: prefs.items.contains(.activity))
+        if meteringPlans {
+            updatePlanDial()
+        } else {
+            let t = r.settle(r.last, ledger.now).localized
+            let loading = L10n.text("取数中", "Loading")
+            let price = r.origin == nil ? loading : money(t.total)
+            let updated = r.last.map { dateText($0.at, "HH:mm:ss", t.tz) + L10n.text(" 更新", " updated") }
+            let status =
+                finishing
+                ? L10n.text("正在结单…", "Finishing…")
+                : (updated.map {
+                    t.reason ?? $0 + L10n.text(" · 含同期任务，账单可能延迟", " · All tasks, bills may lag")
+                }
+                    ?? loading)
+            scene.head.dial = Dial(
+                name: r.name, price: price, duration: elapsed(t.end.timeIntervalSince(r.start)),
+                tokens: countText(t.tokens), count: t.completed.map(String.init) ?? "—", status: status,
+                finishing: finishing, stats: prefs.items.contains(.activity))
+        }
         scene.flip(true)
         scene.redrawHead()
         scene.tips()
@@ -190,10 +204,12 @@ extension Machine {
     }
 
     @objc func meterTick() {
-        guard running, visible, let r = ride, scene.head.drawer > 0 else { return }
+        guard running, visible, let r = ride, meteringPlans || scene.head.drawer > 0 else { return }
         scene.head.dial?.duration = elapsed(ledger.now.timeIntervalSince(r.start))
         scene.redrawHead()
-        if ledger.now.timeIntervalSince(r.last?.at ?? .distantPast) >= MeterReads.refreshInterval {
+        if !meteringPlans,
+            ledger.now.timeIntervalSince(r.last?.at ?? .distantPast) >= MeterReads.refreshInterval
+        {
             refreshMeter()
         }
     }
@@ -215,6 +231,10 @@ extension Machine {
         }
         syncMeter()
         meterReads.stopRefreshing()
+        if meteringPlans {
+            finishPlanMeter(r, at: cutoff, resume: resume)
+            return
+        }
         let request = MeterRequest(ledger.provider, for: r, at: cutoff)
         let origin = meterReads.origin
         Task {
@@ -227,21 +247,25 @@ extension Machine {
             // On a short ride the starting detail can still be in flight at the cutoff.
             await origin?.value
             guard let live = ride, live.id == r.id else { return }
-            let completed = live.settle(result, cutoff)
-            meterReads.reset()
-            lastTrip = completed
-            ride = nil
-            persistRide()
-            if visible && !resume {
-                pendingTrip = completed
-                if scene.head.drawer > 0 || scene.drawerMotion != nil {
-                    scene.drawer(false)
-                } else {
-                    drawerDone()
-                }
+            completeMeter(live.settle(result, cutoff), resume: resume)
+        }
+    }
+
+    func completeMeter(_ completed: Trip, resume: Bool) {
+        meterReads.reset()
+        planStart = nil
+        lastTrip = completed
+        ride = nil
+        persistRide()
+        if visible && !resume {
+            pendingTrip = completed
+            if scene.head.drawer > 0 || scene.drawerMotion != nil {
+                scene.drawer(false)
             } else {
-                syncMeter()
+                drawerDone()
             }
+        } else {
+            syncMeter()
         }
     }
 

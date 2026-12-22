@@ -82,7 +82,7 @@ async function afterPublication(read) {
 
 async function verify() {
   const args = process.argv.slice(2);
-  const dir = path.resolve('dist/release');
+  const dir = path.resolve(process.env.RECEIPT_OUTPUT || 'dist/release');
   const read = f => fs.readFileSync(path.join(dir, f));
   const config = cli.identity(JSON.parse(fs.readFileSync('Release.json')));
   const { report, manifest } = verifyPackage(dir, config);

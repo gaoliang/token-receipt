@@ -47,3 +47,22 @@ import Thermal
         }
     }
 }
+
+@Test func exportedTearIsShallowAndAntialiased() {
+    let w = 906
+    let h = 180
+    var sheet = [UInt8](repeating: 255, count: w * h * 4)
+    let scale = 3.0 * 0.93
+    ripTop(&sheet, Int32(w), Int32(h), scale)
+    var heights = [Int]()
+    var partial = 0
+    for x in 0..<w {
+        guard let y = (0..<h).first(where: { sheet[($0 * w + x) * 4 + 3] > 0 }) else { continue }
+        heights.append(y)
+        let index = (y * w + x) * 4
+        if sheet[index + 3] < 255 { partial += 1 }
+        #expect(sheet[index] == sheet[index + 3])
+    }
+    #expect(heights.count == w && partial > w * 9 / 10)
+    #expect(Double((heights.max() ?? h) - (heights.min() ?? 0)) / scale < 3)
+}

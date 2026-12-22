@@ -180,7 +180,7 @@ extension Scene {
         stopSound()
         clearMessage()
         grip = nil
-        errorTap = false
+        paperTap = nil
         afterTear = ""
         dotTimer?.invalidate()
         dotTimer = nil
@@ -196,6 +196,15 @@ extension Scene {
         head.dim = false
         if let p {
             switch p.body {
+            case .welcome: head.main = .connect
+            case .overview(let overview) where !overview.hasReadings:
+                if overview.waitingForFirstReading {
+                    head.main = .loading
+                } else if overview.retryTarget != nil {
+                    head.main = .retry
+                } else {
+                    head.main = .connect
+                }
             case .error:
                 head.main = .retry
                 head.led = 0xff5334
@@ -254,7 +263,7 @@ extension Scene {
         head.dim = false
         head.pressed = nil
         action = nil
-        errorTap = false
+        paperTap = nil
         if state == .flying {
             cleanupFlight()
             renderer.load(nil)

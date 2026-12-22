@@ -18,6 +18,11 @@ if let name = argument("--check-plan") {
                 args.contains("--demo") ? PlanProvider.sample(id) : PlanTransport.provider(id, key: key)
             let result = try await provider.snapshot(Query(provider.scope, Date(), [.plans]))
             print(id.title, provider.origin.title, L10n.text("窗口数", "windows"), result.windows.count)
+            if let activity = result.accountActivity {
+                print(
+                    L10n.text("最近一周有记录的天数", "Reported days in week"), activity.days.compactMap(\.tokens).count
+                )
+            }
             exit(0)
         } catch {
             print(id.title, (error as? PlanError ?? .unavailable).message)

@@ -107,21 +107,12 @@ extension Pen {
     func stock(_ h: Double) {
         var gen = RandomStream(seed: 71299)
         let edge = CGMutablePath()
-        var prev = pt(302, h - 0.8)
-        edge.move(to: prev)
-        for i in 1...64 {
-            let b = pt(
-                i == 64 ? 0 : 302 - Double(i) * 302 / 64 + gen.jitter(0.31),
-                h - (i % 2 == 0 ? 0.4 + 0.65 * gen.u() : 6 + 0.95 * gen.u()))
-            for k in 1...7 {
-                let t = Double(k) / 8
-                edge.addLine(
-                    to: pt(
-                        prev.x + t * (b.x - prev.x) + gen.jitter(0.34),
-                        prev.y + t * (b.y - prev.y) + gen.jitter(0.34)))
-            }
-            edge.addLine(to: b)
-            prev = b
+        let segments = 2 * Int(cutterTeeth)
+        edge.move(to: pt(302, h - 0.5))
+        for i in 1...segments {
+            let x = 302 * Double(segments - i) / Double(segments)
+            let depth = i.isMultiple(of: 2) ? 0.5 : 2.0
+            edge.addLine(to: pt(x, h - depth + gen.jitter(0.09)))
         }
         c.addPath(edge)
         c.addLine(to: .zero)
@@ -183,10 +174,10 @@ extension Pen {
         c.clip(to: boxRect(0, h - 9, 302, 9))
         c.setLineJoin(.round)
         c.addPath(edge)
-        stroke(0x62472e, 1.22, 0.42)
-        c.translateBy(x: 0, y: -1.13)
+        stroke(0x62472e, 0.55, 0.22)
+        c.translateBy(x: 0, y: -0.5)
         c.addPath(edge)
-        stroke(0xffffff, 0.7, 0.82)
+        stroke(0xffffff, 0.45, 0.52)
     }
 }
 private let rollImage: CGImage = {
@@ -196,13 +187,16 @@ private let rollImage: CGImage = {
 }()
 
 enum Content {
+    case welcome(WelcomeReceipt)
+    case overview(PlanOverview)
     case daily(UsageSnapshot, Mark)
     case taxi(Trip)
     case loading
     case error(String)
     var printable: Bool {
         switch self {
-        case .error, .loading: return false
+        case .welcome, .error, .loading: return false
+        case .overview(let overview): return overview.hasReadings
         default: return true
         }
     }
@@ -216,6 +210,7 @@ struct Tip {
     let box: CGRect
     let label: String
     var opensHelp = false
+    var connect: PlanID?
 }
 
 struct Surface {
@@ -302,6 +297,8 @@ final class Paper {
         self.options = options
         let l: Layout
         switch body {
+        case .welcome: l = Layout(height: 346)
+        case .overview(let overview): l = Layout(height: overview.height(footer: options.contains(.footer)))
         case .daily(let s, _): l = Layout(s, options)
         case .taxi(let t): l = Layout(t, options)
         case .loading: l = Layout(height: 148)
@@ -317,6 +314,8 @@ final class Paper {
         var label = ""
         m.draw(roll == .white) { p in
             switch body {
+            case .welcome(let info): p.welcomeReceipt(info, &zones, &label)
+            case .overview(let overview): p.overviewReceipt(overview, options, &zones, &label)
             case .daily(let s, let mark):
                 if s.origin != nil {
                     p.planReceipt(s, l, options, &zones, &label)
@@ -392,9 +391,10 @@ struct ReceiptPhoto: Sendable {
         let sheet = Bitmap(width, height, scale)
         var vertices = [Vertex](repeating: Vertex(), count: Int(vertexCount))
         // Leave a narrow transparent margin around the torn edge and shadow.
-        let rows = mesh(&vertices, rest, height, 1, scale * 0.93, w, 1)
+        let paperScale = scale * 0.93
+        let rows = mesh(&vertices, rest, height, 1, paperScale, w, 1)
         raster(sheet.bytes, w, h, vertices, rows, bytes, w, h)
-        ripTop(sheet.bytes, w, h)
+        ripTop(sheet.bytes, w, h, paperScale)
         let photo = Bitmap(width, height, scale)
         let gray = 20.0 / 255
         let shadow = CGColor(srgbRed: gray, green: gray, blue: gray, alpha: 0.32)

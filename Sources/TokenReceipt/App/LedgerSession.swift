@@ -75,8 +75,11 @@ import ReceiptCore
 
     func fetch(_ fields: Set<Field>) async throws -> UsageSnapshot {
         let id = generation
-        // A whole-second billing instant lets coincident wall-clock reads share work.
-        let time = clock.fixed ?? Date(timeIntervalSince1970: now.timeIntervalSince1970.rounded(.down))
+        // Only simulated billing requests share a whole-second cache key.
+        // A live reading must retain which side of a meter boundary it fell on.
+        let time =
+            source != nil
+            ? now : (clock.fixed ?? Date(timeIntervalSince1970: now.timeIntervalSince1970.rounded(.down)))
         let query = Query(scope, time, fields)
         lastAttempt = time
         let value: UsageSnapshot

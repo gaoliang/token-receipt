@@ -58,7 +58,8 @@ extension Machine {
             L10n.text("Token 小票 · Token Receipt", "Token Receipt"),
             local
                 ?? L10n.text(
-                    "演示数据。点小票复制，下拉撕票。点右侧黄牌开始打表。", "Select a plan in Settings. Click to copy, pull to tear."))
+                    "点「接入」选择来源。点小票复制，下拉撕票。", "Press Connect to select a source. Click to copy, pull to tear.")
+        )
     }
 
     func customAlert(_ mode: Int, _ value: Int) {

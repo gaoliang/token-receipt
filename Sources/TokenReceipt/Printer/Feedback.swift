@@ -68,15 +68,24 @@ extension Scene {
             }
         }
         setAccessibilityLabel(paper?.summary ?? L10n.text("Token 小票", "Token Receipt"))
-        setAccessibilityCustomActions(
-            paper?.body.printable == true
-                ? [
-                    NSAccessibilityCustomAction(name: L10n.text("复制小票图片", "Copy receipt image")) {
-                        [weak self] in
-                        self?.exportReceipt(.copy)
-                        return true
-                    }
-                ] : [])
+        var actions = [NSAccessibilityCustomAction]()
+        for tip in paper?.tips ?? [] {
+            guard let id = tip.connect else { continue }
+            actions.append(
+                NSAccessibilityCustomAction(name: tip.label) { [weak self] in
+                    self?.owner.connectOrRecover(id)
+                    return true
+                })
+        }
+        if paper?.body.printable == true {
+            actions.append(
+                NSAccessibilityCustomAction(name: L10n.text("复制小票图片", "Copy receipt image")) {
+                    [weak self] in
+                    self?.exportReceipt(.copy)
+                    return true
+                })
+        }
+        setAccessibilityCustomActions(actions)
         guard state == .resting, drawerMotion == nil, let p = paper else { return }
         for tip in p.tips {
             addTip(p.surface.projected(tip.box, slot: head.slot), tip.label)

@@ -63,7 +63,12 @@ extension Machine {
         let previous = plans[.antigravity]
         if let existing = previous, existing.manual {
             existing.cancel()
-            if manualQuota { invalidatePaper() }
+            if showingOverview {
+                if manualQuota { latest = nil }
+                updateOverview()
+            } else if manualQuota {
+                invalidatePaper()
+            }
         }
         antigravitySetup = action
         let generation = ledger.generation
@@ -78,6 +83,7 @@ extension Machine {
             }
             updateStatus()
             guard success, PlanTransport.antigravityClient != nil else {
+                if manualQuota, visible, !showingOverview { showPlan() }
                 alert(L10n.text("设置未完成", "Setup incomplete"), action.recovery)
                 return
             }

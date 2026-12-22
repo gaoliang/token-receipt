@@ -4,31 +4,39 @@ import UniformTypeIdentifiers
 
 extension Machine {
     func sourceMenu(_ menu: NSMenu) {
-        let enabled = canSelectPlan
-        let title = plans.active?.id.title ?? L10n.text("模拟账本", "Demo ledger")
-        menu.group(L10n.text("订阅与套餐 · ", "Plans · ") + title, "rectangle.stack") { group in
-            group.item(L10n.text("可多选 · 再次点选可移除", "Select multiple · Click again to remove"))
-            if !enabled { group.item(L10n.text("请先完成当前交互或导出", "Finish the current interaction first")) }
-            if !self.demo && !self.testing {
-                for id in PlanID.allCases {
-                    let connected = self.plans[id]?.provider.origin == .live
-                    if id == .antigravity {
-                        group.group(id.title, on: connected) { self.antigravityMenu($0, enabled: enabled) }
-                    } else {
-                        let name = id.title + (id == .vercel && !connected ? "…" : "")
-                        group.item(name, on: connected, enabled: enabled) {
-                            if connected { self.removePlan(id) } else { self.connect(id) }
-                        }
-                    }
-                }
-                if self.plans[.vercel]?.provider.origin == .live {
-                    group.item(L10n.text("更换 Vercel 密钥…", "Change Vercel key…"), "key", enabled: enabled) {
-                        self.promptForGatewayKey()
-                    }
-                }
-                group.divide()
+        let title = L10n.text("订阅与套餐", "Plans")
+        menu.group(title, "rectangle.stack") { self.populateSources($0) }
+        if !demo && !plans.live.isEmpty {
+            menu.item(
+                L10n.text("全部订阅合票", "All subscriptions"), "list.bullet.rectangle",
+                on: showingOverview, enabled: canSelectPlan
+            ) { self.viewOverview() }
+        }
+        if plans.all.count > 1 || !plans.live.isEmpty {
+            menu.divide()
+            for connection in plans.all {
+                let id = connection.id
+                menu.item(
+                    connection.summary, on: !showingOverview && plans.active === connection,
+                    enabled: canSelectPlan
+                ) { self.viewPlan(id) }
             }
-            group.item(L10n.text("模拟账本", "Demo ledger"), on: !self.hasPlan, enabled: enabled) {
+            menu.divide()
+        } else if let current = plans.active {
+            menu.item(current.provider.origin.title + " · " + current.id.title)
+        }
+    }
+
+    func openSources() {
+        let menu = NSMenu(native: L10n.text("选择来源", "Connect a source"))
+        populateSources(menu)
+        presentMenu(menu)
+    }
+
+    func populateSources(_ group: NSMenu) {
+        let enabled = canSelectPlan
+        if demo {
+            group.item(L10n.text("模拟账本", "Demo ledger"), on: !hasPlan, enabled: enabled) {
                 self.change(.standard)
             }
             group.group(L10n.text("试用样例", "Try sample data")) { sub in
@@ -39,36 +47,67 @@ extension Machine {
                     }
                 }
             }
-            group.group(L10n.text("导入额度 JSON", "Import quota JSON")) { sub in
-                for id in PlanID.allCases {
-                    sub.item(id.title + "…", on: self.plans[id]?.provider.origin == .file, enabled: enabled) {
-                        self.importPlan(id)
-                    }
-                }
-            }
-            if let current = self.plans.active, current.provider.origin == .file {
-                group.item(L10n.text("移除当前快照", "Remove current snapshot"), enabled: enabled) {
-                    self.removePlan(current.id)
+            return
+        }
+        group.item(
+            needsSetup
+                ? L10n.text("选择第一个来源", "Choose your first source")
+                : L10n.text("可多选 · 再次点选可移除", "Select multiple · Click again to remove"))
+        if !enabled { group.item(L10n.text("请先完成当前交互或导出", "Finish the current interaction first")) }
+        for id in PlanID.allCases {
+            let connected = plans[id]?.provider.origin == .live
+            if id == .antigravity {
+                group.group(id.title, on: connected) { self.antigravityMenu($0, enabled: enabled) }
+            } else {
+                let name = id.title + (id == .vercel && !connected ? "…" : "")
+                group.item(name, on: connected, enabled: enabled) {
+                    if connected { self.removePlan(id) } else { self.connectOrRecover(id) }
                 }
             }
         }
-        if plans.all.count > 1 {
-            menu.divide()
-            for connection in plans.all {
-                let id = connection.id
-                menu.item(connection.summary, on: plans.active === connection, enabled: enabled) {
-                    self.viewPlan(id)
+        if plans[.vercel]?.provider.origin == .live {
+            group.item(L10n.text("更换 Vercel 密钥…", "Change Vercel key…"), "key", enabled: enabled) {
+                self.promptForGatewayKey()
+            }
+        }
+        group.divide()
+        group.group(L10n.text("导入额度 JSON", "Import quota JSON")) { sub in
+            for id in PlanID.allCases {
+                sub.item(id.title + "…", on: self.plans[id]?.provider.origin == .file, enabled: enabled) {
+                    self.importPlan(id)
                 }
             }
-            menu.divide()
-        } else if let current = plans.active {
-            menu.item(current.provider.origin.title + " · " + current.id.title)
+        }
+        for connection in plans.all where connection.provider.origin == .file {
+            let id = connection.id
+            group.item(L10n.text("移除快照 · ", "Remove snapshot · ") + id.title, enabled: enabled) {
+                self.removePlan(id)
+            }
         }
     }
 
-    private func connect(_ id: PlanID) {
-        if id == .vercel && (gatewayKey ?? "").isEmpty {
+    func connectOrRecover(_ id: PlanID) {
+        guard !demo, !testing, canSelectPlan else { return }
+        if id == .antigravity
+            && (PlanTransport.antigravityClient == nil || plans[id]?.failure == .authentication
+                || antigravitySetup != nil)
+        {
+            let menu = NSMenu(native: id.title)
+            antigravityMenu(menu, enabled: true)
+            presentMenu(menu)
+        } else if id == .vercel
+            && (plans[id]?.failure == .authentication
+                || (plans[id]?.provider.origin != .live && (gatewayKey ?? "").isEmpty))
+        {
             promptForGatewayKey()
+        } else if id == .codex && !PlanTransport.codexAvailable {
+            alert(
+                L10n.text("未检测到 Codex", "Codex not found"),
+                L10n.text(
+                    "安装并登录 Codex 桌面版后，再点一次 Codex。",
+                    "Install and sign in to the Codex app, then select Codex again."))
+        } else if plans[id]?.provider.origin == .live {
+            retryQuota(id)
         } else {
             selectPlan(PlanTransport.provider(id, key: id == .vercel ? gatewayKey : nil))
         }

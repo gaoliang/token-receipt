@@ -10,8 +10,13 @@ func preview(_ paper: Paper, _ head: Head, _ scale: Double = 2, _ t: Double = 1.
     pose.time = t
     let img = paper.cpu(pose, advance(t), scale)
     b.draw { p in
-        let plan = if case .daily(let value, _) = paper.body { value.origin != nil } else { false }
-        head.draw(p, scale, showFlag: !plan)
+        let showFlag: Bool
+        switch paper.body {
+        case .daily(let value, _): showFlag = value.origin == nil || value.origin == .live
+        case .welcome: showFlag = false
+        default: showFlag = true
+        }
+        head.draw(p, scale, showFlag: showFlag)
         p.shadow(7, 8, 0.29) { p.image(img, boxRect(-40, head.slot, 470, paper.height + 112)) }
     }
     return b.image

@@ -25,10 +25,11 @@ final class Dot: NSView {
 
 @MainActor final class Machine: NSObject, NSApplicationDelegate {
     let testing = args.contains("--smoke-test")
-    let demo = args.contains("--demo")
+    let demo = args.contains("--demo") || argument("--scenario") != nil
     var forceReduced = false
+    lazy var testDomain = "receipt.tests." + UUID().uuidString
     lazy var prefsStore: UserDefaults = {
-        if testing { return UserDefaults(suiteName: "receipt.tests." + UUID().uuidString)! }
+        if testing { return UserDefaults(suiteName: testDomain)! }
         if demo { return UserDefaults(suiteName: "local.tokenreceipt.demo")! }
         // The main bundle already owns the standard domain. Re-adding its
         // bundle ID as a suite is invalid on newer versions of macOS.
@@ -51,7 +52,10 @@ final class Dot: NSView {
     var exporter: Exporter!
     var landing = Landing()
     var fetchingLedger = false
-    var fetching: Bool { plans.active.map { $0.task != nil } ?? fetchingLedger }
+    var fetching: Bool {
+        if showingOverview { return plans.live.contains { $0.task != nil } }
+        return plans.active.map { $0.task != nil } ?? fetchingLedger
+    }
     var autoHide: Timer?
     // A closing drawer may still carry a completed trip awaiting its first feed.
     var finishing: Bool { ride?.end != nil || pendingTrip != nil }
@@ -68,6 +72,7 @@ final class Dot: NSView {
     var reminders = Alerts()
     var stamps = MarkBook()
     var ride: Ride?
+    var planStart: [PlanID: UsageSnapshot]?
     var lastTrip: Trip?
     var pendingTrip: Trip?
     let meterReads = MeterReads()
@@ -83,6 +88,12 @@ final class Dot: NSView {
     var quitAfterSetup = false
     var planFailure: PlanError? { plans.active?.failure }
     var hasPlan: Bool { plans.active != nil }
+    var showingPlanDetails = false
+    var meteringPlans: Bool { !demo && plans.active?.provider.origin == .live }
+    var canMeter: Bool { usingDemoLedger || meteringPlans }
+    var showingOverview: Bool { meteringPlans && !showingPlanDetails }
+    var needsSetup: Bool { !demo && !hasPlan }
+    var usingDemoLedger: Bool { demo && !hasPlan }
     var isAutomatic = false
     var initialClock: Date? {
         argument("--at").flatMap(ISO8601DateFormatter().date) ?? (testing ? golden : nil)
@@ -160,7 +171,10 @@ final class Dot: NSView {
         #else
             boot()
             if args.contains("--handoff") { FileHandle.standardOutput.write(Data([0x52])) }
-            let show = testing || args.contains("--show") || !prefsStore.bool(forKey: "launched")
+            let introduce = needsSetup && !prefsStore.bool(forKey: "introducedSources")
+            let show =
+                testing || args.contains("--show") || !prefsStore.bool(forKey: "launched")
+                || (introduce && !args.contains("--handoff"))
             if !testing { prefsStore.set(true, forKey: "launched") }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) {
                 if self.testing { self.smoke() } else if show && !self.visible { self.show() }
@@ -227,8 +241,21 @@ final class Dot: NSView {
         let text: String
         if let antigravitySetup {
             text = antigravitySetup.title
+        } else if needsSetup {
+            text = ""
         } else if hasPlan {
-            text = prefs.mode == .icon ? "" : (s?.planStatus ?? (fetching ? "…" : "—"))
+            let current = showingOverview ? plans.preferredReading : s
+            if prefs.mode == .icon {
+                text = ""
+            } else if showingOverview, plans.live.count > 1, let current,
+                let id = PlanID(rawValue: current.scope.providerID)
+            {
+                let shortName = id == .vercel ? "Token Pass" : id.title
+                let amount = current.restricted == true ? current.planStatus : current.focus?.left ?? "—"
+                text = shortName + " " + amount
+            } else {
+                text = current?.planStatus ?? (fetching ? "…" : "—")
+            }
         } else if let summary = s?.nonMonetarySummary, prefs.mode != .icon {
             text = summary
         } else {
@@ -243,13 +270,17 @@ final class Dot: NSView {
         b.title = text
         b.imagePosition = text.isEmpty ? .imageOnly : .imageLeading
         let name =
-            ledger.source.map { $0.plan.title + " · " + $0.origin.title }
-            ?? L10n.text("Token 小票 · 演示数据", "Token Receipt · Demo data")
+            needsSetup
+            ? L10n.text("Token 小票 · 点击接入", "Token Receipt · Click to connect")
+            : showingOverview
+                ? L10n.text("Token 小票 · 订阅额度", "Token Receipt · Allowances")
+                : ledger.source.map { $0.plan.title + " · " + $0.origin.title }
+                    ?? L10n.text("Token 小票 · 演示数据", "Token Receipt · Demo data")
         let title =
             name + (running ? L10n.text(" · 打表中", " · Meter running") : "")
             + (text.isEmpty ? "" : "\n" + text)
         let others = plans.all.filter { $0 !== plans.active }.map { "\n" + $0.summary }.joined()
-        let detail = statusDetail(s) + others
+        let detail = showingOverview ? plans.all.map { "\n" + $0.summary }.joined() : statusDetail(s) + others
         b.toolTip = title + detail
         b.setAccessibilityLabel(title + detail)
         b.layoutSubtreeIfNeeded()
@@ -318,9 +349,11 @@ final class Dot: NSView {
         switch key {
         case .help: return L10n.text("说明与反馈", "Help and feedback")
         case .refresh:
+            if needsSetup { return L10n.text("重新检测客户端", "Check installed apps") }
+            if showingOverview { return L10n.text("刷新所有订阅", "Refresh all subscriptions") }
             return ledger.source?.origin == .file
                 ? L10n.text("重印快照", "Reprint snapshot") : L10n.text("刷新用量并打单", "Refresh and print")
-        case .settings: return L10n.text("票面内容、提醒和软件更新", "Receipt, alerts and updates")
+        case .settings: return L10n.text("订阅与套餐、外观和软件更新", "Plans, appearance and updates")
         case .main: return scene.head.main.title
         case .display, .flag:
             return running

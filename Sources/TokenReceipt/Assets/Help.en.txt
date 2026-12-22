@@ -1,7 +1,11 @@
-Choose Plans in the gear menu or right-click the menu bar icon. Select multiple providers and click a balance to switch receipts. Codex can use its desktop app. The Antigravity submenu guides you through installing agy and signing in. Select Read allowance to refresh. For Vercel Token Pass, paste an AI Gateway key with ⌘V. It lasts for this session. The app starts with sample data and never converts percentages to money.
+Press Connect or click a source on the welcome receipt. Use the gear menu → Plans to add or remove sources. Removing the last one brings the welcome receipt back.
 
-The menu bar highlights the tightest known window. Hover over the bars to see details. A dash means the provider did not return a value. Times use your Mac’s time zone for connected plans.
+Codex can use your desktop login. A seven-day account chart appears when available. Antigravity uses the official agy client. Select it to set up or manually refresh. Paste a Vercel AI Gateway key with ⌘V. A typed key lasts for this connection only.
 
-Click the paper or press ⌘C to copy a PNG. Pull down and release to tear. The default action copies and saves to Downloads. Space or Return presses the orange key. Esc closes, ⌘, opens settings and ⌘Q quits.
+Each plan shows its own remaining allowance, reset and read time. A dash means no value was reported. Click a failed row to reconnect. Choose a balance in the gear menu for details, or All subscriptions to return.
 
-In the demo ledger, use the yellow flag to start metering a sample trip. Only this ledger supports cost history and trip receipts.
+Press the yellow flag to start. Click the amber display to name the trip, then Finish and print. Starting and finishing read each plan, including Antigravity. Codex token changes may include other activity. Only the name and timer survive a restart.
+
+Click a receipt or press ⌘C to copy. Pull down and release to tear. By default this copies the PNG and saves it to Downloads. Check balances and activity before sharing.
+
+Space or Return presses the orange key. Esc closes the panel, ⌘, opens settings and ⌘Q quits.

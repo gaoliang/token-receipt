@@ -43,8 +43,7 @@ int mesh(Vertex *out, Pose k, double L, double progress, double scale,
     double across = (1 - x * side) / 2, loaded = (1 + x * bend) / 2,
            split = fmax(0, crack - across);
     double cut = r > 0 ? ease((crack - across + .025) * 18) : 0;
-    double rip =
-        cut * ((i % 3 ? 5.4 : .12) + .58 * sin(71 * i) + .29 * sin(17 * i));
+    double rip = cut * ((i % 2 ? 1.6 : .1) + .1 * sin(17 * i));
     double Y = split * (42 + 9 * load) * (1 - release) + 35 * release,
            Z = 36 * split * (1 - release);
     double hand = gauss((x - g) / .64),
@@ -95,11 +94,9 @@ int mesh(Vertex *out, Pose k, double L, double progress, double scale,
              pinch = hand * gauss((f - gy) / .20) * lift;
       z += load * (23 * pinch - 11 * lift * sin(3.7 * f + 2.4 * x)) +
            .41 * d * x * lift * (1 - release);
-      double ragged = (1.05 * sin(.059 * m + x) + .63 * sin(.109 * m + x) +
-                       .28 * sin(.43 * m + x)) *
-                      edge * lift;
+      double ragged = .26 * sin(.059 * m + x) * edge * lift;
       double sway =
-          3.5 * sin(13 * t + 1.7 * f) * motor * f + 2.4 * sin(.012 * m) * lift;
+          3.5 * sin(13 * t + 1.7 * f) * motor * f + 1.2 * sin(.012 * m) * lift;
       double slip = (follow + twist) * weight * (1 - .52 * crack) +
                     (cut + (1 - cut) * lift) *
                         (.42 * crack * follow + kick * (.23 + .77 * f) +
@@ -253,21 +250,17 @@ void raster(uint8_t *out, int w, int h, const Vertex *v, int rows,
   }
   dispatch_apply_f(job.bands, DISPATCH_APPLY_AUTO, &job, drawBand);
 }
-void ripTop(uint8_t *out, int w, int h) {
+void ripTop(uint8_t *out, int w, int h, double scale) {
   for (int i = 0; i < w; i++) {
-    double p = (i - w * .5) / (2.79 * 302 / 32),
+    double p = (i - w * .5) / (scale * 302 / cutterTeeth),
            tooth = 1 - fabs(2 * (p - floor(p)) - 1);
-    double edge =
-        2.79 * (h / 90. + 1 + .82 * sin(.014 * i) + 1.13 * cos(.022 * i) +
-                .38 * sin(8.33 * i) + .27 * sin(3.3 * i) +
-                tooth * (4.9 + 1.15 * sin(.074 * i) + .71 * sin(.26 * i)));
-    for (int j = 0; j < edge + 4 && j < h; j++) {
+    double edge = scale * (h / 90. + 1.2 + .32 * sin(.014 * i) +
+                           .24 * cos(.022 * i) + 1.5 * tooth);
+    for (int j = 0; j < edge && j < h; j++) {
       uint8_t *q = out + 4 * (j * w + i);
-      if (j < edge)
-        memset(q, 0, 4);
-      else
-        for (int k = 0; k < 3; k++)
-          q[k] = fmin(q[3], q[k] * (j - edge < 1.25 ? .81 : 1.065));
+      double coverage = sat(j + 1 - edge);
+      for (int k = 0; k < 4; k++)
+        q[k] = q[k] * coverage + .5;
     }
   }
 }

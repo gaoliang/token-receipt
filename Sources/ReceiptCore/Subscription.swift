@@ -1,6 +1,6 @@
 import Foundation
 
-package enum PlanID: String, Sendable, CaseIterable {
+package enum PlanID: String, Codable, Sendable, CaseIterable {
     case codex, antigravity, vercel
 
     package var title: String {
@@ -126,12 +126,23 @@ package struct PlanProvider: UsageProvider {
         _ plan: PlanID, origin: PlanOrigin = .live,
         load: @escaping @Sendable (Date) async throws -> Data
     ) {
+        self.init(plan, origin: origin, report: { date in (try await load(date), nil) })
+    }
+
+    package init(
+        _ plan: PlanID, origin: PlanOrigin,
+        report: @escaping @Sendable (Date) async throws -> (limits: Data, activity: Data?)
+    ) {
         self.plan = plan
         self.origin = origin
         scope = Self.scope(for: plan, origin: origin)
         read = { query in
-            let data = try await load(query.at)
-            return try Self.decode(data, plan: plan, origin: origin, query: query)
+            let result = try await report(query.at)
+            var snapshot = try Self.decode(result.limits, plan: plan, origin: origin, query: query)
+            if plan == .codex, let reply = result.activity {
+                snapshot.accountActivity = AccountActivity(codexReply: reply)
+            }
+            return snapshot
         }
     }
 

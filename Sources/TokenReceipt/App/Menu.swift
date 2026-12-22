@@ -51,10 +51,13 @@ import ServiceManagement
 
 extension Machine {
     func openMenu(_ top: Bool) {
+        presentMenu(makeMenu(), top: top)
+    }
+
+    func presentMenu(_ menu: NSMenu, top: Bool = false) {
         guard menuDepth == 0, dialogDepth == 0, !scene.busy else { return }
         interact()
         scene.commit()
-        let menu = makeMenu()
         menuDepth += 1
         heldMenu = menu
         if top, let b = status.button {
@@ -72,35 +75,52 @@ extension Machine {
         let m = NSMenu(native: L10n.text("Token 小票", "Token Receipt"))
         let trip = scene.paper?.body.taxi == true && visible
         let canExport =
-            (!hasPlan || (visible && planFailure == nil)) && scene.paper?.body.printable == true
+            (!hasPlan || trip || (visible && (showingOverview || planFailure == nil)))
+            && scene.paper?.body.printable == true
             && !exporter.busy && !scene.busy && !finishing
         m.item(L10n.text("Token 小票  ·  Token Receipt", "Token Receipt"))
         sourceMenu(m)
+        if needsSetup {
+            m.divide()
+            appearanceMenu(m)
+            languageMenu(m)
+            generalMenu(m)
+            return m
+        }
         if hasPlan {
-            if let focus = latest?.focus { m.item(focus.title + " · " + focus.left) }
-        } else if finishing {
-            m.item(L10n.text("正在结单…", "Finishing…"))
-        } else if running {
-            m.item(L10n.text("查看本趟", "Show meter"), "stopwatch") {
-                if !self.visible { self.show() }
-                if self.scene.head.drawer == 0 { self.toggleDrawer() }
-            }
-            if ride?.origin != nil && ride?.origin?.total == nil {
-                m.item(L10n.text("从现在重新计费", "Restart meter now"), "arrow.clockwise") {
-                    self.ride = nil
-                    self.startMeter()
+            if !showingOverview, let focus = latest?.focus { m.item(focus.title + " · " + focus.left) }
+        }
+        if canMeter {
+            if finishing {
+                m.item(L10n.text("正在结单…", "Finishing…"))
+            } else if running {
+                m.item(L10n.text("查看本趟", "Show meter"), "stopwatch") {
+                    if !self.visible { self.show() }
+                    if self.scene.head.drawer == 0 { self.toggleDrawer() }
                 }
-            }
-            m.item(L10n.text("结束打票", "Finish and print"), "ticket") { self.finishMeter() }
-            m.items.last?.identifier = NSUserInterfaceItemIdentifier("finishMeter")
-        } else {
-            m.item(L10n.text("开始打表", "Start meter"), "stopwatch") { self.startMeter() }
-            m.items.last?.identifier = NSUserInterfaceItemIdentifier("startMeter")
-            if let lastTrip, !trip {
-                m.item(L10n.text("补打上趟行程票", "Reprint last trip"), "printer.fill") { self.printTrip(lastTrip) }
-            }
-            if trip {
-                m.item(L10n.text("返回日常票", "Back to daily receipt"), "arrow.uturn.backward") { self.back() }
+                if usingDemoLedger && ride?.origin != nil && ride?.origin?.total == nil {
+                    m.item(L10n.text("从现在重新计费", "Restart meter now"), "arrow.clockwise") {
+                        self.ride = nil
+                        self.startMeter()
+                    }
+                }
+                m.item(L10n.text("结束打票", "Finish and print"), "ticket") { self.finishMeter() }
+                m.items.last?.identifier = NSUserInterfaceItemIdentifier("finishMeter")
+            } else {
+                m.item(L10n.text("开始打表", "Start meter"), "stopwatch") { self.startMeter() }
+                m.items.last?.identifier = NSUserInterfaceItemIdentifier("startMeter")
+                if let lastTrip, !trip {
+                    m.item(L10n.text("补打上趟行程票", "Reprint last trip"), "printer.fill") {
+                        self.printTrip(lastTrip)
+                    }
+                }
+                if trip {
+                    m.item(
+                        hasPlan
+                            ? L10n.text("返回订阅票", "Back to plans")
+                            : L10n.text("返回日常票", "Back to daily receipt"), "arrow.uturn.backward"
+                    ) { self.back() }
+                }
             }
         }
         m.divide()
@@ -119,12 +139,9 @@ extension Machine {
                         + L10n.text("    加量包剩余  ", "   Add-ons left  ") + money(s.extraLeft))
             }
         }
-        m.item(L10n.text("下拉撕票或点小票复制图片", "Pull down to tear or click to copy"))
+        if canExport { m.item(L10n.text("下拉撕票或点小票复制图片", "Pull down to tear or click to copy")) }
         m.divide()
-        let refreshLabel =
-            ledger.source?.origin == .file
-            ? L10n.text("重印快照", "Reprint snapshot") : L10n.text("刷新用量并打单", "Refresh and print")
-        m.item(refreshLabel, "arrow.clockwise", enabled: !fetching && !finishing) { self.refresh(.manual) }
+        m.item(title(.refresh), "arrow.clockwise", enabled: !fetching && !finishing) { self.refresh(.manual) }
         if canExport {
             m.item(L10n.text("复制小票图片", "Copy receipt image"), "doc.on.doc") {
                 self.scene.exportReceipt(.copy, explicit: true)
@@ -133,7 +150,7 @@ extension Machine {
                 self.scene.exportReceipt(.file, explicit: true)
             }
         }
-        if !hasPlan { demoMenu(m, trip: trip) }
+        if usingDemoLedger { demoMenu(m, trip: trip) }
         m.divide()
         if hasPlan {
             planDisplayMenu(m)

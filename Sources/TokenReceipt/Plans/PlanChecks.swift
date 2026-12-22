@@ -7,15 +7,46 @@ import ReceiptCore
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let heads: [Skin] = [.ivory, .metal, .sea]
         let board = Bitmap(390 * Double(PlanID.allCases.count), 716, 2)
+        var examples = [PlanOverview.Row]()
         for (index, id) in PlanID.allCases.enumerated() {
             let source = PlanProvider.sample(id)
-            let snapshot = try await source.snapshot(Query(source.scope, golden))
+            var snapshot = try await source.snapshot(Query(source.scope, golden))
+            if id == .codex {
+                let days = [394, 622, 260, 885, 417, 308, 536].enumerated().map {
+                    ["startDate": "2026-12-\($0.offset + 16)", "tokens": $0.element * 1000] as [String: Any]
+                }
+                let data = try JSONSerialization.data(withJSONObject: ["result": ["dailyUsageBuckets": days]])
+                snapshot.accountActivity = AccountActivity(codexReply: data)
+            }
+            examples.append(PlanOverview.Row(id: id, snapshot: snapshot, failure: nil, fetching: false))
             let paper = Paper(.daily(snapshot, .golden), Item.normal, .warm, 42)
             let image = preview(paper, Head(skin: heads[index % heads.count]))
             board.draw { $0.image(image, boxRect(Double(index) * 390, 8, 390, paper.height + 96)) }
             try png(image)?.write(to: directory.appendingPathComponent(id.rawValue + ".png"))
         }
         try png(board.image)?.write(to: directory.appendingPathComponent("Plans.png"))
+        let start = Paper(.welcome(WelcomeReceipt(codexAvailable: true, agyAvailable: false)))
+        let combined = Paper(.overview(PlanOverview(rows: examples)))
+        let recovery = Paper(
+            .overview(
+                PlanOverview(rows: [
+                    examples[0],
+                    .init(id: .antigravity, snapshot: nil, failure: nil, fetching: false),
+                    .init(id: .vercel, snapshot: nil, failure: .authentication, fetching: false),
+                ])))
+        let proofs = [
+            ("Welcome", start, Head(main: .connect)), ("Overview", combined, Head(skin: .sea)),
+            ("Reconnect", recovery, Head(skin: .metal)),
+        ]
+        let pair = Bitmap(754, combined.height + 112, 2)
+        for (index, proof) in proofs.enumerated() {
+            let image = preview(proof.1, proof.2)
+            try png(image)?.write(to: directory.appendingPathComponent(proof.0 + ".png"))
+            if index < 2 {
+                pair.draw { $0.image(image, boxRect(Double(index) * 364, 8, 390, proof.1.height + 96)) }
+            }
+        }
+        try png(pair.image)?.write(to: directory.appendingPathComponent("FirstRun.png"))
     } catch {
         print("Preview failed", error)
         exit(1)
@@ -48,7 +79,7 @@ extension Machine {
                 value.scope.providerID == id.rawValue && paper.summary.contains(id.title)
                     && paper.tips.count == value.windows.count && status.button?.title == value.planStatus,
                 id.title + " · 票面、热区与菜单栏一致")
-            try check(!makeMenu().items.contains { $0.identifier?.rawValue == "startMeter" }, "真实额度不显示模拟打表")
+            try check(!makeMenu().items.contains { $0.identifier?.rawValue == "startMeter" }, "静态样例不提供打表")
             let old = L10n.language
             applyLanguage(.english)
             try check(scene.paper?.summary.contains("Demo data") == true, "英文演示标记")

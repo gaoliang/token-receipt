@@ -16,7 +16,14 @@ if [[ ${1:-} == --ui ]]; then
         output=".build/proof/plans/$language"
         swift run TokenReceipt --demo --plans --language "$language" --render-dir "$output"
         test -s "$output/Plans.png"
+        test -s "$output/FirstRun.png"
+        test -s "$output/Reconnect.png"
     done
-    swift run TokenReceipt --demo --smoke-test --language zh-Hans
-    swift run TokenReceipt --demo --smoke-test --cpu --language en
+    swift run TokenReceipt --smoke-test --language zh-Hans
+    # The renderers use independent clocks. Run both even if a display is
+    # unavailable, and preserve any failed check in the script's exit status.
+    result=0
+    swift run TokenReceipt --demo --smoke-test --language zh-Hans || result=1
+    swift run TokenReceipt --demo --smoke-test --cpu --language en || result=1
+    exit "$result"
 fi

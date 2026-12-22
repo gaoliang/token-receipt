@@ -51,11 +51,11 @@ ad-hoc 签名不提供 Apple 开发者身份或公证，系统策略可能阻止
 
 ## 安装和恢复
 
-发行后，可在保留两个版本归档的工作目录执行以下检查。测试使用当前版本的更新客户端、上一版本的身份文件和真实的公共服务，核对远端签名、源码内容以及已是最新版时的行为。
+发行后，可在保留两个版本归档的工作目录执行以下检查。测试使用当前版本的更新客户端、上一版本的身份文件和真实的公共服务，核对远端签名、源码与通用版的完整内容以及已是最新版时的行为。若保留了上一版通用包及其签名清单，测试还会在临时目录中安装旧版并替换为新通用版，不启动应用。
 
 ```sh
-RECEIPT_PUBLIC_PREVIOUS="$PWD/dist/v0.0.2/fixture.json" \
-  RECEIPT_FIXTURES="$PWD/dist/v0.0.3" swift test --filter publicUpgrade
+RECEIPT_PUBLIC_PREVIOUS="$PWD/dist/v0.0.3/fixture.json" \
+  RECEIPT_FIXTURES="$PWD/dist/v0.0.4" swift test --filter publicUpgrade
 ```
 
 安装器支持 `--help`、`--build`、`--binary` 和 `--no-open`。两个渠道开关互斥。日常安装和升级无需指定渠道。终端安装要求 Node 24.x，应用运行和更新只使用 macOS 系统组件，源码渠道还需要 Swift 5.9+ 工具链。

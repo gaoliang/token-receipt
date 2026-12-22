@@ -72,7 +72,7 @@ final class FocusButton: NSButton {
     var link: NSObject?
     var flight: FlyingSheet?
     var action: Key?
-    var errorTap = false
+    var paperTap: PaperAction?
     var message = ""
     var bad = false
     var messageID = UUID()
@@ -129,7 +129,7 @@ final class FocusButton: NSButton {
         guard let c = NSGraphicsContext.current?.cgContext else { return }
         c.clear(dirtyRect)
         let p = Pen(c)
-        head.draw(p, Double(window?.backingScaleFactor ?? 2), showFlag: !owner.hasPlan)
+        head.draw(p, Double(window?.backingScaleFactor ?? 2), showFlag: owner.canMeter)
     }
 
     override func viewDidChangeBackingProperties() {
@@ -144,10 +144,15 @@ final class FocusButton: NSButton {
     override func resetCursorRects() {
         for k in Key.allCases where enabled(k) { addCursorRect(k.hit, cursor: .pointingHand) }
         if let paper, state == .resting {
-            addCursorRect(
-                boxRect(44, head.slot, 302, paper.height - 3),
-                cursor: paper.body.printable ? .openHand : .pointingHand)
+            if paper.body.printable || head.main.enabled {
+                addCursorRect(
+                    boxRect(44, head.slot, 302, paper.height - 3),
+                    cursor: paper.body.printable ? .openHand : .pointingHand)
+            }
             if let helpRect { addCursorRect(helpRect, cursor: .pointingHand) }
+            for tip in paper.tips where tip.connect != nil {
+                addCursorRect(paper.surface.projected(tip.box, slot: head.slot), cursor: .pointingHand)
+            }
         }
         if head.drawer == 158 { addCursorRect(boxRect(71, 66, 248, 22), cursor: .iBeam) }
     }
@@ -156,7 +161,7 @@ final class FocusButton: NSButton {
         switch k {
         case .fold, .finish: return head.drawer == 158 && !owner.finishing
         case .display: return owner.running && !owner.finishing
-        case .flag: return !owner.hasPlan && !owner.finishing
+        case .flag: return owner.canMeter && !owner.finishing
         case .main: return head.main.enabled && !owner.finishing
         case .refresh: return !owner.fetching && !owner.finishing
         default: return true
@@ -168,6 +173,21 @@ final class FocusButton: NSButton {
     func local(_ e: NSEvent) -> CGPoint { convert(e.locationInWindow, from: nil) }
 
     override func rightMouseDown(with e: NSEvent) { owner.openMenu(false) }
+
+    enum PaperAction: Equatable {
+        case main
+        case connect(PlanID)
+    }
+
+    func paperAction(at point: CGPoint) -> PaperAction? {
+        guard let paper, state == .resting, paper.surface.contains(point, head.slot) else { return nil }
+        for tip in paper.tips {
+            if let id = tip.connect, paper.surface.projected(tip.box, slot: head.slot).contains(point) {
+                return .connect(id)
+            }
+        }
+        return !paper.body.printable && head.main.enabled ? .main : nil
+    }
 
     override func mouseDown(with e: NSEvent) {
         owner.interact()
@@ -183,8 +203,8 @@ final class FocusButton: NSButton {
         guard action == nil, !owner.exporter.busy, drawerMotion == nil else { return }
         if state == .feeding && CACurrentMediaTime() - start >= 1 { settle() }
         guard state == .resting, let paper, paper.surface.contains(p, head.slot) else { return }
-        if case .error = paper.body {
-            errorTap = true
+        if let tap = paperAction(at: p) {
+            paperTap = tap
             return
         }
         guard paper.body.printable else { return }
@@ -203,7 +223,7 @@ final class FocusButton: NSButton {
             redrawHead()
             return
         }
-        errorTap = false
+        paperTap = nil
         guard state == .grabbing else { return }
         grip?.update(p, e.timestamp)
         if let grip, !reduced { renderer.draw(grip.pose) }
@@ -218,9 +238,13 @@ final class FocusButton: NSButton {
             if keyAt(p) == k { owner.key(k) }
             return
         }
-        if errorTap {
-            errorTap = false
-            if case .error = paper?.body, paper?.surface.contains(p, head.slot) == true { owner.key(.main) }
+        if let tap = paperTap {
+            paperTap = nil
+            guard tap == paperAction(at: p) else { return }
+            switch tap {
+            case .main: owner.key(.main)
+            case .connect(let id): owner.connectOrRecover(id)
+            }
             return
         }
         guard state == .grabbing else { return }

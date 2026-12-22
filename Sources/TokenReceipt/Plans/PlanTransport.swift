@@ -5,22 +5,25 @@ import ReceiptCore
 
 enum PlanTransport {
     static var antigravityClient: URL? { try? PlanCLI(.antigravity).executable }
+    static var codexAvailable: Bool { (try? PlanCLI(.codex)) != nil }
 
     static func provider(_ plan: PlanID, key: String? = nil) -> PlanProvider {
-        PlanProvider(plan) { _ in
-            switch plan {
-            case .codex, .antigravity:
-                let worker = Task.detached(priority: .utility) { try PlanCLI(plan).readUsage() }
-                return try await withTaskCancellationHandler(
-                    operation: { try await worker.value },
-                    onCancel: { worker.cancel() })
-            case .vercel:
-                guard let key, !key.isEmpty, key.utf8.count <= 4096,
-                    key.utf8.allSatisfy({ (33...126).contains($0) })
-                else { throw PlanError.authentication }
-                return try await GatewayCredits.read(key)
-            }
-        }
+        PlanProvider(
+            plan, origin: .live,
+            report: { _ in
+                switch plan {
+                case .codex, .antigravity:
+                    let worker = Task.detached(priority: .utility) { try PlanCLI(plan).readUsage() }
+                    return try await withTaskCancellationHandler(
+                        operation: { try await worker.value },
+                        onCancel: { worker.cancel() })
+                case .vercel:
+                    guard let key, !key.isEmpty, key.utf8.count <= 4096,
+                        key.utf8.allSatisfy({ (33...126).contains($0) })
+                    else { throw PlanError.authentication }
+                    return (try await GatewayCredits.read(key), nil)
+                }
+            })
     }
 }
 
@@ -108,7 +111,7 @@ private struct PlanCLI {
         executable = URL(fileURLWithPath: path)
     }
 
-    func readUsage() throws -> Data {
+    func readUsage() throws -> (limits: Data, activity: Data?) {
         try Task.checkCancellation()
         let process = Process()
         process.executableURL = executable
@@ -164,7 +167,8 @@ private struct PlanCLI {
 
         // The server stays open until EOF. Poll a bounded chunk at a time so
         // cancellation and a silent CLI cannot block the menu bar indefinitely.
-        let deadline = ContinuousClock.now.advanced(by: .seconds(15))
+        var deadline = ContinuousClock.now.advanced(by: .seconds(15))
+        var limits: Data?
         var poller = pollfd(fd: reader.fileDescriptor, events: Int16(POLLIN), revents: 0)
         var buffer = Data()
         var received = 0
@@ -172,12 +176,19 @@ private struct PlanCLI {
         while ContinuousClock.now < deadline {
             try Task.checkCancellation()
             let ready = poll(&poller, 1, 100)
-            if ready < 0 && errno != EINTR { throw PlanError.unavailable }
+            if ready < 0 && errno != EINTR {
+                if let limits { return (limits, nil) }
+                throw PlanError.unavailable
+            }
             if ready <= 0 { continue }
             let length = read(reader.fileDescriptor, &bytes, bytes.count)
             if length < 0 && errno == EINTR { continue }
-            guard length >= 0 else { throw PlanError.unavailable }
+            guard length >= 0 else {
+                if let limits { return (limits, nil) }
+                throw PlanError.unavailable
+            }
             if length == 0 {
+                if let limits { return (limits, nil) }
                 while process.isRunning && ContinuousClock.now < deadline {
                     try Task.checkCancellation()
                     usleep(10_000)
@@ -186,9 +197,10 @@ private struct PlanCLI {
                 guard plan == .antigravity, process.terminationStatus == 0, !buffer.isEmpty else {
                     throw PlanError.authentication
                 }
-                return buffer
+                return (buffer, nil)
             }
             received += length
+            if received > PlanProvider.byteLimit, let limits { return (limits, nil) }
             guard received <= PlanProvider.byteLimit else { throw PlanError.invalid }
             buffer.append(contentsOf: bytes.prefix(length))
             guard plan == .codex else { continue }
@@ -198,6 +210,10 @@ private struct PlanCLI {
                 guard let event = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
                     let id = event["id"] as? Int, event["method"] == nil
                 else { continue }
+                if let limits {
+                    guard id == 2 else { continue }
+                    return (limits, event["error"] == nil ? line : nil)
+                }
                 guard event["error"] == nil else { throw PlanError.authentication }
                 if id == 0 {
                     let query = """
@@ -207,10 +223,20 @@ private struct PlanCLI {
                         """
                     try writer.write(contentsOf: Data(query.utf8))
                 } else if id == 1 {
-                    return line
+                    // Older servers may reject or ignore this optional method.
+                    // Never lose the valid allowance while waiting for history.
+                    limits = line
+                    deadline = min(deadline, ContinuousClock.now.advanced(by: .seconds(2)))
+                    let history = #"{"method":"account/usage/read","id":2}"#
+                    do {
+                        try writer.write(contentsOf: Data(history.utf8) + [10])
+                    } catch {
+                        return (line, nil)
+                    }
                 }
             }
         }
+        if let limits { return (limits, nil) }
         throw PlanError.timedOut
     }
 }

@@ -61,7 +61,7 @@ extension Pen {
         }
     }
 
-    private func allowanceBar(_ remaining: Double, _ y: Double) {
+    func allowanceBar(_ remaining: Double, _ y: Double) {
         // One block per five percentage points, with fractional ink in the last block.
         let blocks = 20
         let pitch = 256.0 / Double(blocks)

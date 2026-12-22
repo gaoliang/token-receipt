@@ -26,7 +26,7 @@ extension Machine {
 
     func restorePlans() {
         let requested = argument("--plan").flatMap(PlanID.init(rawValue:))
-        if demo || initialClock != nil || argument("--scenario") != nil {
+        if demo {
             if let requested { plans.add(.sample(requested), at: initialClock) }
             return
         }
@@ -35,13 +35,14 @@ extension Machine {
         let ids =
             requested.map { [$0] } ?? (saved ?? [legacy].compactMap { $0 }).compactMap(PlanID.init(rawValue:))
         for id in ids.reversed() {
-            plans.add(PlanTransport.provider(id, key: id == .vercel ? gatewayKey : nil), at: nil)
+            let item = plans.add(PlanTransport.provider(id, key: id == .vercel ? gatewayKey : nil), at: nil)
+            if id == .vercel && (gatewayKey ?? "").isEmpty { item.failure = .authentication }
         }
         if requested == nil && legacy != nil { rememberPlans() }
     }
 
     func rememberPlans() {
-        guard !testing && !demo else { return }
+        guard !demo else { return }
         remember(plans.restorable, "planSources")
         prefsStore.removeObject(forKey: "planSource")
     }
@@ -52,11 +53,19 @@ extension Machine {
 
     func selectPlan(_ source: PlanProvider) {
         guard canSelectPlan else { return }
-        if !hasPlan { demoLedger.reset() }
+        if usingDemoLedger { demoLedger.reset() }
+        showingPlanDetails = false
         plans.add(source, at: initialClock)
         rememberPlans()
         invalidatePaper()
-        refreshPlan(.manual)
+        if showingOverview, let added = plans.active {
+            interact()
+            if !visible { reveal() }
+            requestQuota(added)
+            updateOverview(open: true)
+        } else {
+            refreshPlan(.manual)
+        }
     }
 
     /// Browser login may finish after the user has opened another receipt.
@@ -65,7 +74,7 @@ extension Machine {
         _ source: PlanProvider, replacing previous: PlanConnection?, startedOn generation: UUID
     ) {
         guard plans[source.plan] === previous, ride == nil else { return }
-        if ledger.generation == generation || plans.active?.id == source.plan {
+        if canSelectPlan, ledger.generation == generation || plans.active?.id == source.plan {
             selectPlan(source)
         } else if hasPlan {
             let connection = plans.add(source, at: initialClock, focus: false)
@@ -76,7 +85,8 @@ extension Machine {
 
     func viewPlan(_ id: PlanID) {
         guard canSelectPlan, let connection = plans[id] else { return }
-        if plans.active !== connection {
+        if plans.active !== connection || showingOverview {
+            showingPlanDetails = true
             plans.focus(id)
             rememberPlans()
             invalidatePaper()
@@ -90,17 +100,20 @@ extension Machine {
 
     func removePlan(_ id: PlanID) {
         guard canSelectPlan, let connection = plans[id] else { return }
-        if plans.all.count == 1 {
+        if demo && plans.all.count == 1 {
             change(.standard)
             return
         }
-        let switching = plans.active === connection
+        let switching = plans.active === connection || showingOverview
         plans.remove(id)
         rememberPlans()
         if switching {
+            showingPlanDetails = false
             invalidatePaper()
-            latest = ledger.valid
-            if visible { showPlan() }
+            latest = plans.active?.ledger.valid
+            if visible {
+                if needsSetup { showWelcome() } else { showPlan() }
+            }
         }
         updateStatus()
     }
@@ -121,8 +134,45 @@ extension Machine {
         syncMeter()
     }
 
+    func showWelcome() {
+        guard needsSetup else { return }
+        prefsStore.set(true, forKey: "introducedSources")
+        scene.load(Paper(.welcome(.installed), prefs.items, prefs.roll))
+    }
+
+    func viewOverview() {
+        guard canSelectPlan, let live = plans.live.first else { return }
+        if plans.active?.provider.origin != .live { plans.focus(live.id) }
+        showingPlanDetails = false
+        invalidatePaper()
+        latest = ledger.valid
+        show()
+        updateStatus()
+    }
+
+    /// Recompute from independent connection states after a drag or modal
+    /// interaction. A background read must never restore a torn receipt.
+    func updateOverview(open: Bool = false) {
+        guard showingOverview, visible, !scene.busy, !scene.head.editing, !exporter.busy, !finishing,
+            open || scene.paper?.body.taxi != true,
+            menuDepth == 0, dialogDepth == 0, open || scene.state == .resting
+        else { return }
+        let overview = plans.overview
+        if !open, case .overview(let old) = scene.paper?.body, old == overview { return }
+        let paper = Paper(
+            .overview(overview), prefs.items, prefs.roll, seed ?? daily?.seed ?? .random(in: .min ... .max))
+        let firstReading = daily == nil && overview.hasReadings
+        daily = overview.hasReadings ? paper : nil
+        scene.load(paper, feed: firstReading || (open && overview.hasReadings))
+    }
+
     func showPlan() {
         defer { deliverQuotaWarnings() }
+        if showingOverview {
+            pollPlan()
+            updateOverview(open: true)
+            return
+        }
         if let latest, latest.valid(ledger.scope, ledger.now), planFailure == nil {
             if let daily, case .daily(let displayed, _) = daily.body, displayed == latest {
                 scene.load(daily)
@@ -140,9 +190,11 @@ extension Machine {
     }
 
     func pollPlan() {
+        defer { updateOverview() }
         for connection in plans.all where connection.task == nil {
             let session = connection.ledger
             guard connection.provider.origin != .file else { continue }
+            if connection.id == .vercel && connection.failure == .authentication { continue }
             let expired = session.cached != nil && session.valid == nil
             if connection.manual {
                 if expired { fail(.expired, on: connection) }
@@ -158,7 +210,16 @@ extension Machine {
     func refreshPlan(_ why: Request) {
         guard let connection = plans.active else { return }
         if why == .startup {
-            for item in plans.all where !item.manual { requestQuota(item) }
+            for item in plans.all where !item.manual && item.failure == nil { requestQuota(item) }
+            return
+        }
+        if showingOverview {
+            if !visible { reveal() }
+            for item in plans.live where !item.manual || (why == .manual && antigravitySetup == nil) {
+                if item.id == .vercel && item.failure == .authentication { continue }
+                requestQuota(item)
+            }
+            updateOverview(open: scene.paper == nil)
             return
         }
         if connection.manual && (antigravitySetup != nil || why != .manual) { return }
@@ -175,9 +236,16 @@ extension Machine {
         requestQuota(connection)
     }
 
+    /// Retry just this row. Keep its login, previous reading and alert baseline.
+    func retryQuota(_ id: PlanID) {
+        guard let connection = plans[id], connection.provider.origin == .live else { return }
+        requestQuota(connection)
+        updateOverview()
+    }
+
     /// Completion belongs to the connection that started this request. An
-    /// inactive provider can update its own balance, never the visible ticket.
-    private func requestQuota(_ connection: PlanConnection) {
+    /// inactive provider can update its own row, never the focused detail.
+    func requestQuota(_ connection: PlanConnection) {
         guard connection.task == nil else { return }
         let session = connection.ledger
         let generation = session.generation
@@ -188,6 +256,8 @@ extension Machine {
                 if session.generation == generation {
                     connection.task = nil
                     updateStatus()
+                    if meteringPlans && running { updatePlanDial() }
+                    updateOverview()
                     scene.tips()
                 }
             }
@@ -196,7 +266,9 @@ extension Machine {
                 guard generation == session.generation, plans[connection.id] === connection else { return }
                 let warning = connection.alert.observe(
                     value, threshold: connection.automatic ? prefs.lowQuota : 0)
-                if plans.active === connection { receivePlan(value) }
+                if plans.active === connection {
+                    if showingOverview { latest = value } else { receivePlan(value) }
+                }
                 if let warning { connection.pendingWarning = warning }
                 deliverQuotaWarnings()
             } catch {
@@ -209,7 +281,7 @@ extension Machine {
 
     private func receivePlan(_ value: UsageSnapshot) {
         latest = value
-        guard visible else { return }
+        guard visible, !finishing, scene.paper?.body.taxi != true else { return }
         if case .loading = scene.paper?.body {
             present(value)
         } else if !scene.busy && scene.state != .torn && scene.paper != nil && daily == nil {
@@ -238,7 +310,7 @@ extension Machine {
                 guard plans.active === connection else { continue }
                 reveal(true)
                 isAutomatic = true
-                present(value)
+                if showingOverview { updateOverview(open: true) } else { present(value) }
                 scheduleHide()
             }
             guard scene.message.isEmpty else { return }
@@ -250,9 +322,15 @@ extension Machine {
     }
 
     private func fail(_ error: PlanError, on connection: PlanConnection) {
-        connection.ledger.cached = nil
+        let transient = error == .unavailable || error == .timedOut
+        if !transient || connection.ledger.valid == nil { connection.ledger.cached = nil }
         connection.pendingWarning = nil
         connection.failure = error
+        if showingOverview {
+            if plans.active === connection { latest = nil }
+            updateStatus()
+            return
+        }
         guard plans.active === connection else {
             updateStatus()
             return
@@ -260,7 +338,7 @@ extension Machine {
         latest = nil
         pendingSnapshot = nil
         daily = nil
-        if !scene.busy, scene.paper != nil {
+        if !scene.busy, !finishing, scene.paper != nil, scene.paper?.body.taxi != true {
             scene.load(visible ? planErrorPaper() : nil, feed: false)
         }
         updateStatus()

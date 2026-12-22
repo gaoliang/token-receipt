@@ -298,7 +298,9 @@ extension Pen {
         }
         text("TOKEN TAXI", 151, 24.5, 14, .bold, .center, 118, ink, true, 1.9)
         smile(24, 37, 14)
-        text("Demo Plan", 42, 44, 11.5, .medium, .left, 85, ink, true)
+        text(
+            t.planChanges == nil ? "Demo Plan" : L10n.text("订阅打表", "Plan meter"), 42, 44, 11.5, .medium,
+            .left, 85, ink, true)
         let date = dateText(t.end, L10n.text("yyyy/MM/dd", "d MMM yyyy"), t.tz)
         let region = t.tz == zone ? L10n.text("北京时间", "UTC+8") : t.zoneID
         text(date + " " + region, 278, 44, 10.5, .medium, .right, 146, ink, true)
@@ -314,6 +316,81 @@ extension Pen {
         let duration = elapsed(t.end.timeIntervalSince(t.start))
         text(duration, 278, 101, 14, .bold, .right, 82, ink, true)
         label += separator + trip + " " + name + separator + span + separator + duration
+        if let changes = t.planChanges {
+            planMeterRows(changes, t.tokens, l.table, &tips, &label)
+        } else {
+            demoMeterRows(t, l, o, &tips, &label)
+        }
+        let f = l.foot
+        dash(f)
+        if o.contains(.footer) {
+            let message =
+                t.planChanges == nil
+                ? L10n.text("＊  师傅，前面需求变了。 ＊", "*  Change of plans, driver!  *")
+                : L10n.text("＊  本趟已结束  ＊", "*  Trip complete  *")
+            text(message, 151, f + 20, 12.2, .semibold, .center, 250, ink, false, 1.1)
+            barcode(dateText(t.end, "yyMMddHHmm", t.tz), f, false)
+            move(236, f + 58, -0.14) {
+                line(boxRect(-37, -16, 74, 32), 4, 0xb53224, 1.8, 0.85)
+                line(boxRect(-34, -13, 68, 26), 2, 0xb53224, 0.85, 0.85)
+                text(
+                    L10n.text("已到站", "ARRIVED"), 0, 0, L10n.isEnglish ? 12 : 17, .heavy,
+                    .center, 61, 0xb53224, false, L10n.isEnglish ? 0.4 : 1.8, nil, 0.85)
+                wear(310, 74, 32)
+            }
+        }
+        let notice =
+            t.planChanges == nil
+            ? L10n.text("按已入账用量计算，含同期任务，账单可能延迟", "Includes concurrent tasks. Billing may lag.")
+            : L10n.text("账户读数含同期活动，额度更新可能延迟", "Account-wide readings may lag.")
+        text(notice, 151, l.height - 21, 10.5, .medium, .center, 249, 0x383830)
+        label += separator + notice
+    }
+
+    private func planMeterRows(
+        _ changes: [PlanChange], _ tokens: Int64?, _ top: Double, _ tips: inout [Tip], _ label: inout String
+    ) {
+        if let tokens {
+            let title = L10n.text("Codex 账户增量", "Codex account change")
+            text(title, 24, 124, 12, .bold, .left, 142)
+            text("+" + countText(tokens) + " tokens", 278, 124, 13, .bold, .right, 111, ink, true)
+            let detail = title + " +" + String(tokens) + " tokens"
+            tips.append(Tip(box: boxRect(24, 112, 254, 24), label: detail))
+            label += separator + detail
+        }
+        dash(top)
+        for (index, change) in changes.enumerated() {
+            let y = top + Double(index) * 50
+            let title = change.plan.title
+            let window: String
+            let value: String
+            switch change.reading {
+            case .remaining(let start, let end):
+                window = start.title + L10n.text(" · 剩余", " · Left")
+                value = start.left + " → " + end.left
+            case .changedWindow:
+                window = ""
+                value = L10n.text("额度窗口已变化，无法比较", "Allowance window changed")
+            case .missingStart:
+                window = ""
+                value = L10n.text("未读取到起始额度", "Starting reading unavailable")
+            case .missingEnd:
+                window = ""
+                value = L10n.text("未读取到结束额度", "Ending reading unavailable")
+            }
+            text(title, 24, y + 15, 13.5, .bold, .left, 127)
+            text(
+                window, 278, y + 15, 11, .medium, .right, 122, ink, false, 0, nil, 1, overflow: .truncateTail)
+            text(value, 24, y + 35, 14.5, .semibold, .left, 254, ink, true)
+            let detail = [title, window, value].filter { !$0.isEmpty }.joined(separator: " · ")
+            tips.append(Tip(box: boxRect(24, y, 254, 50), label: detail))
+            label += separator + detail
+        }
+    }
+
+    private func demoMeterRows(
+        _ t: Trip, _ l: Layout, _ o: Set<Item>, _ tips: inout [Tip], _ label: inout String
+    ) {
         if o.contains(.activity) {
             let completed = t.completed.map(String.init) ?? "—"
             let sessions = L10n.text("完成 " + completed + " 次", "Sessions " + completed)
@@ -348,25 +425,6 @@ extension Pen {
             text(note, 151, l.mid + 24, 11, .medium, .center, 254)
             label += separator + note
         }
-        let f = l.foot
-        dash(f)
-        if o.contains(.footer) {
-            let message = L10n.text("＊  师傅，前面需求变了。 ＊", "*  Change of plans, driver!  *")
-            text(message, 151, f + 20, 12.2, .semibold, .center, 250, ink, false, 1.1)
-            barcode(dateText(t.end, "yyMMddHHmm", t.tz), f, false)
-            move(236, f + 58, -0.14) {
-                line(boxRect(-37, -16, 74, 32), 4, 0xb53224, 1.8, 0.85)
-                line(boxRect(-34, -13, 68, 26), 2, 0xb53224, 0.85, 0.85)
-                text(
-                    L10n.text("已到站", "ARRIVED"), 0, 0, L10n.isEnglish ? 12 : 17, .heavy,
-                    .center, 61, 0xb53224, false, L10n.isEnglish ? 0.4 : 1.8, nil, 0.85)
-                wear(310, 74, 32)
-            }
-        }
-        let notice = L10n.text(
-            "按已入账用量计算，含同期任务，账单可能延迟",
-            "Includes concurrent tasks. Billing may lag.")
-        text(notice, 151, l.height - 21, 10.5, .medium, .center, 249, 0x383830)
     }
 }
 

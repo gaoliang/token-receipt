@@ -1,10 +1,10 @@
 # Token Receipt · Token 小票
 
-A native macOS menu bar printer for Codex, Antigravity and Vercel Token Pass. See the limit closest to running out, check the next reset and tear off a PNG. Available in English and Simplified Chinese.
+A native macOS menu bar printer for Codex, Antigravity and Vercel Token Pass. See your connected plans on one receipt, check when each limit resets and tear off a PNG. Available in English and Simplified Chinese.
 
-在菜单栏看还剩多少额度，展开一张热敏小票看每个窗口何时恢复。票面支持抓取、摆动和撕下，导出时只保留额度、来源和时间。
+打开菜单栏笑脸，一张热敏小票看清各订阅还剩多少、何时重置、读数有多新。Codex 支持时，还能查看账户最近七天的 Token 用量。点小票复制图片，抓住纸角下拉撕票。
 
-![Three sample receipts, rendered by Token Receipt](Showcase/Plans.png)
+![首启引导和多订阅样票，由 Token Receipt 渲染](Showcase/FirstRun.png)
 
 ## Install · 安装
 
@@ -18,33 +18,45 @@ The npm package includes the universal app, source, installer and signed manifes
 
 默认安装预编译通用版，无需 Xcode 或 sudo。安装器会核验包内签名和两份归档，无需另行下载。通用版采用 ad-hoc 签名，未经 Apple 公证，部分 Mac 的安全策略可能阻止启动。已验证的通用版无法启动时，安装器会尝试从随包源码编译。编译需要带 Swift 5.9+ 的命令行工具。想一直使用源码版，可在命令末尾加 `--build`。
 
-The gear menu lets you check for updates, disable the daily update or select multiple plans. Choose a balance in the main menu to switch receipts. In-app upgrades from 0.0.1 and 0.0.2 compile once more. Migration is automatic.
+Press **Connect** or click a provider on the welcome receipt. Add more via **Settings → Plans**. Select an individual balance for its full breakdown, or **All subscriptions** to return. You can disable daily updates in Settings. In-app upgrades from 0.0.1 and 0.0.2 compile once more.
 
-首次启动使用模拟账本。右键菜单栏笑脸或点击齿轮，在「订阅与套餐」里多选来源，点击主菜单里的余额切换小票。在「语言」中选择跟随系统、简体中文或 English。默认每日自动检查更新，可在菜单里关闭或手动检查。0.0.1 和 0.0.2 从应用内升级需再编译一次，后续迁移自动完成。
+**首次启动**会印一张引导票。按箭头所指的橙色「接入」键，或直接点纸上的来源。点齿轮 →「订阅与套餐」继续添加。连上第一项即可查看额度，点菜单里的余额展开所有窗口，点「全部订阅合票」返回。清空来源会回到引导。普通启动不加载演示数据。
+
+「语言」支持跟随系统、简体中文或 English。默认每日自动检查更新，可在菜单中关闭或手动检查。0.0.1 和 0.0.2 从应用内升级需再编译一次，后续迁移自动完成。
 
 | Plans · 订阅 | Connect · 接入方式 | Receipt · 票面 |
 | --- | --- | --- |
-| Codex | Sign in to the Codex app or CLI · 优先识别桌面 App | Primary and secondary limits, resets, optional credits · 主次窗口、重置时间和可用点数 |
+| Codex | Sign in to the Codex app or CLI · 优先识别桌面 App | Limits, resets, optional credits and daily usage · 额度、重置时间、点数和可选账户日统计 |
 | Antigravity | Choose Plans → Antigravity to set up `agy` 1.5.22+ · 菜单内引导安装、登录，手动刷新 | Allowances by model group · 按模型组分列额度 |
 | Vercel Token Pass | Enter an AI Gateway key or launch with `AI_GATEWAY_API_KEY` · 安全输入框支持 ⌘V 粘贴 | Pass allowance and optional 5h window · 月度余额与适用的五小时窗口 |
 
-**Privacy · 隐私**  The app never reads browser cookies. A manually entered Gateway key lasts for the current connection only. JSON imports stay local and are marked as snapshots. You can import [CodexBar usage reports](Docs/Plans.md#导入快照) for Codex and Antigravity. Exported images include quota data. Review them before sharing.
+### Trip meter · 订阅打表
 
-不同订阅独立刷新、缓存和显示额度。切换小票不会断开其他来源，百分比不折算为消费金额。Codex 和 Vercel 支持低额度提醒，仅适用于有明确比例的窗口。没有数据时显示横线。查看[数据来源与字段说明](Docs/Plans.md)、[本机验收记录](Docs/Acceptance.md)和[发行流程](Docs/Release.md)。
+接入订阅后按机身右侧黄牌，点琥珀屏展开抽屉，填入任务名，点「结束打票」。行程票按订阅列出开始和结束时同一窗口的剩余额度。Codex 两次都提供当日统计时，还会显示账户 Token 增量。同期其他活动也可能计入，数据可能延迟。撕下行程票或按橙键返回原票。
+
+Press the yellow flag to start. Click the amber display to name the trip, then **Finish and print**. Each plan shows its opening and closing allowances. A Codex token delta appears when comparable daily totals are available. Readings may lag and include concurrent activity. Tear the ticket or press the orange key to return.
+
+**Privacy · 隐私**  The app does not read browser cookies or conversation logs. A manually entered Gateway key lasts for the current connection only. JSON imports stay local and are marked as snapshots. You can import [CodexBar usage reports](Docs/Plans.md#导入快照) for Codex and Antigravity. Exported images can include balances and account activity. Review them before sharing.
+
+不同订阅独立刷新、缓存和显示额度。点纸上的失败行可单独恢复该项。Codex 和 Vercel 支持低额度提醒，仅适用于有明确比例的窗口。未提供的数据用横线表示。查看[数据来源与字段说明](Docs/Plans.md)、[产品方案](Docs/UsageHistory.md)、[本机验收记录](Docs/Acceptance.md)和[发行流程](Docs/Release.md)。
 
 ## Try it locally · 本地试打
 
 ```sh
+swift run TokenReceipt --show
+swift run TokenReceipt --demo --show
 swift run TokenReceipt --demo --plan codex --language en --show
 swift run TokenReceipt --demo --plan antigravity --language zh-Hans --show
 swift run TokenReceipt --demo --plan vercel --show
 ```
 
-Click the receipt or press ⌘C to copy. Pull down and release to tear. The default action copies the PNG and saves it to Downloads. Change the action in Settings. The trip meter and historical spending graphs use the demo ledger.
+Click the receipt or press ⌘C to copy. Pull down and release to tear. The default action copies the PNG and saves it to Downloads. Change the action in Settings. The video below uses the demo ledger to illustrate simulated fares and spending graphs.
 
 [观看 16 秒计价演示](Showcase/Token-Receipt.mp4) · [日常票与计价器总览](Showcase/Token-Receipt.png)
 
-### 模拟账本
+### 模拟账本（仅显式演示）
+
+演示使用独立偏好，启动方式为 `--demo` 或 `--scenario`。[三张独立样票](Showcase/Plans.png)展示了单个订阅的详细窗口。
 
 - 点菜单栏笑脸展开或收起。右键或齿轮打开同一份菜单。橙键补打，刷新键重新读账。
 - 点纸面或按 ⌘C 复制图片。抓住纸角左右摇晃，向下拉过 30 pt 后松开即可撕票。默认会把 PNG 复制到剪贴板并存入下载文件夹，可在「撕票后」修改。

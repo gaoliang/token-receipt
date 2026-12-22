@@ -89,6 +89,36 @@ func publicUpgrade() async throws {
     let local = try Data(contentsOf: release.appendingPathComponent(asset.name))
     #expect(remote == local)
     #expect(try await ReleaseClient(expected).latest(.source) == nil)
+    guard let binary = manifest.assets["universal"] else { return }
+    let payload = try await client.download(manifest, .universal)
+    let localBinary = try Data(contentsOf: release.appendingPathComponent(binary.name))
+    #expect(payload == localBinary)
+    #expect(try await ReleaseClient(expected).latest(.universal) == nil)
+
+    // Exercise the real, signed binaries without launching either app or touching ~/Applications.
+    let oldFolder = previous.deletingLastPathComponent()
+    let fm = FileManager.default
+    guard
+        fm.fileExists(
+            atPath: oldFolder.appendingPathComponent(
+                "TokenReceipt-\(installed.version)-universal.zip"
+            ).path)
+    else { return }
+    let oldClient = ReleaseClient(installed, LocalRelease(folder: oldFolder, config: installed))
+    let oldManifest = try await oldClient.currentUniversal()
+    let oldBytes = try await oldClient.download(oldManifest, .universal)
+    let scratch = try privateDirectory(in: fm.temporaryDirectory)
+    defer { try? fm.removeItem(at: scratch) }
+    let target = try privateDirectory(in: scratch).appendingPathComponent("Token Receipt.app")
+    let old = try Archive.stage(
+        oldBytes, oldManifest, .universal, installed, in: privateDirectory(in: scratch))
+    try Installer.replace(old, target, installed)
+    #expect(try Installed.check(target, installed).0.version == installed.version)
+    let new = try Archive.stage(payload, manifest, .universal, installed, in: privateDirectory(in: scratch))
+    try Installer.replace(new, target, installed)
+    let (updated, channel) = try Installed.check(target, expected)
+    #expect(updated.version == expected.version && channel == .universal)
+    print("Verified isolated universal upgrade \(installed.version) → \(updated.version)")
 }
 
 @Test func handoffSignals() throws {
