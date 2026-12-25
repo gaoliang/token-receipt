@@ -147,6 +147,7 @@ extension Machine {
                 self.scene.exportReceipt(.file, explicit: true)
             }
         }
+        thermalPrinterMenu(m)
         if usingDemoLedger { demoMenu(m, trip: trip) }
         m.divide()
         if demo {
@@ -166,6 +167,78 @@ extension Machine {
         }
         generalMenu(m)
         return m
+    }
+
+    private func thermalPrinterMenu(_ m: NSMenu) {
+        let printer = thermalPrinter
+        let name = printer.displayName
+        let targetPaper = printablePaperForThermal
+        let canPrint = targetPaper != nil && !printer.isBusy
+        if printer.isBusy {
+            m.item(
+                printer.isPaused
+                    ? L10n.text("继续蓝牙打印", "Resume printing") : L10n.text("暂停蓝牙打印", "Pause printing"),
+                printer.isPaused ? "play.circle" : "pause.circle"
+            ) { self.thermalPrinter.togglePause() }
+            m.item(L10n.text("取消蓝牙打印", "Cancel printing"), "xmark.circle") {
+                self.thermalPrinter.cancel()
+            }
+        } else if let targetPaper {
+            let directTitle =
+                printer.hasSavedPrinter
+                ? L10n.text("用 \(name) 打印当前小票", "Print receipt on \(name)")
+                : L10n.text("蓝牙热敏打印当前小票…", "Print receipt on X6…")
+            m.item(directTitle, "printer.dotmatrix") {
+                self.thermalPrinter.printPaper(targetPaper)
+            }
+        }
+        m.group(
+            L10n.text("热敏打印机 (X6) · ", "Thermal Printer (X6) · ") + name,
+            "printer.dotmatrix"
+        ) { sub in
+            if printer.isBusy {
+                sub.item(
+                    printer.isPaused
+                        ? L10n.text("继续打印", "Resume printing") : L10n.text("暂停打印", "Pause printing"),
+                    printer.isPaused ? "play.circle" : "pause.circle"
+                ) { self.thermalPrinter.togglePause() }
+                sub.item(L10n.text("取消打印", "Cancel printing"), "xmark.circle") {
+                    self.thermalPrinter.cancel()
+                }
+                sub.divide()
+            }
+            sub.item(
+                L10n.text("打印当前小票", "Print current receipt"), "printer", enabled: canPrint
+            ) { self.thermalPrinter.printCurrentReceipt() }
+            sub.item(
+                L10n.text("搜索 / 切换打印机…", "Find / switch printer…"), "dot.radiowaves.left.and.right",
+                enabled: !printer.isBusy
+            ) { self.thermalPrinter.openPicker() }
+            sub.group(
+                L10n.text("打印浓度 · ", "Print density · ") + printer.density.title,
+                "circle.lefthalf.filled"
+            ) { densities in
+                for level in X6Protocol.Density.allCases {
+                    densities.item(
+                        level.title, on: level == printer.density, enabled: !printer.isBusy
+                    ) {
+                        self.thermalPrinter.density = level
+                    }
+                }
+            }
+            sub.item(
+                L10n.text("撕票时同时用 X6 打印", "Also print on X6 when tearing"),
+                "scissors", on: printer.printOnTear
+            ) { self.thermalPrinter.printOnTear.toggle() }
+            sub.item(
+                L10n.text("测试走纸", "Test paper feed"), "arrow.down.to.line", enabled: !printer.isBusy
+            ) { self.thermalPrinter.testFeed() }
+            sub.divide()
+            sub.item(
+                L10n.text("忘记已选打印机", "Forget saved printer"), "trash",
+                enabled: !printer.isBusy && printer.hasSavedPrinter
+            ) { self.thermalPrinter.forgetPrinter() }
+        }
     }
 
     private func demoMenu(_ m: NSMenu, trip: Bool) {

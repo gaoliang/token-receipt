@@ -8,10 +8,29 @@ struct AgentEvent {
         case dsh(String)
     }
 
+    enum Kind: Equatable {
+        case usage(
+            route: AgentActivity.Route, tokens: Int64,
+            input: Int64, cached: Int64, output: Int64, reasoning: Int64)
+        case taskCompleted
+        case toolCall
+        case compaction
+    }
+
     let id: ID?
-    let route: AgentActivity.Route
+    let agent: LocalAgent
     let time: Date
-    let tokens: Int64
+    let kind: Kind
+
+    var route: AgentActivity.Route? {
+        if case .usage(let route, _, _, _, _, _) = kind { return route }
+        return nil
+    }
+
+    var tokens: Int64 {
+        if case .usage(_, let tokens, _, _, _, _) = kind { return tokens }
+        return 0
+    }
 }
 
 struct AgentEventDecoder {
@@ -44,7 +63,13 @@ struct AgentEventDecoder {
     private struct Rollout: Decodable {
         struct Payload: Decodable {
             struct Info: Decodable {
-                struct Count: Decodable { let totalTokens: Int64 }
+                struct Count: Decodable {
+                    let totalTokens: Int64
+                    let inputTokens: Int64?
+                    let cachedInputTokens: Int64?
+                    let outputTokens: Int64?
+                    let reasoningOutputTokens: Int64?
+                }
                 let totalTokenUsage: Count?
                 let lastTokenUsage: Count?
             }
@@ -59,12 +84,24 @@ struct AgentEventDecoder {
     }
 
     // Rollouts can be very large. Reject unrelated rows before JSON decoding.
-    private static let codexMarkers = ["session_meta", "turn_context", "token_count"].map { Data($0.utf8) }
+    private static let codexMarkers = [
+        "session_meta", "turn_context", "token_count",
+        "task_complete", "function_call", "custom_tool_call", "compacted",
+    ].map { Data($0.utf8) }
     private static let dshMarker = Data("assistant/".utf8)
+
+    private func parseTime(_ stamp: String?) -> Date? {
+        guard let stamp else { return nil }
+        return fractional.date(from: stamp) ?? seconds.date(from: stamp)
+    }
 
     private mutating func codex(_ line: Data) throws -> AgentEvent? {
         guard Self.codexMarkers.contains(where: { line.range(of: $0) != nil }) else { return nil }
         let row = try json.decode(Rollout.self, from: line)
+        if row.type == "compacted" {
+            guard let time = parseTime(row.timestamp) else { return nil }
+            return AgentEvent(id: nil, agent: .codex, time: time, kind: .compaction)
+        }
         guard let payload = row.payload else { return nil }
         switch row.type {
         case "session_meta":
@@ -73,6 +110,12 @@ struct AgentEventDecoder {
         case "turn_context":
             model = payload.model
             return nil
+        case "event_msg" where payload.type == "task_complete":
+            guard let time = parseTime(row.timestamp) else { return nil }
+            return AgentEvent(id: nil, agent: .codex, time: time, kind: .taskCompleted)
+        case "response_item" where payload.type == "function_call" || payload.type == "custom_tool_call":
+            guard let time = parseTime(row.timestamp) else { return nil }
+            return AgentEvent(id: nil, agent: .codex, time: time, kind: .toolCall)
         case "event_msg" where payload.type == "token_count": break
         default: return nil
         }
@@ -92,8 +135,7 @@ struct AgentEventDecoder {
             // older baseline on the next event would charge this call twice.
             cumulative = nil
         }
-        guard let stamp = row.timestamp, let time = fractional.date(from: stamp) ?? seconds.date(from: stamp)
-        else {
+        guard let time = parseTime(row.timestamp) else {
             incomplete = true
             return nil
         }
@@ -109,9 +151,25 @@ struct AgentEventDecoder {
             return nil
         }
         guard tokens > 0 else { return nil }
+        var input: Int64 = 0
+        var cached: Int64 = 0
+        var output: Int64 = 0
+        var reasoning: Int64 = 0
+        if let usage = info.lastTokenUsage, usage.totalTokens > 0,
+            usage.totalTokens <= tokens + max(1, tokens / 10)
+        {
+            input = max(0, usage.inputTokens ?? 0)
+            cached = min(input, max(0, usage.cachedInputTokens ?? 0))
+            output = max(0, usage.outputTokens ?? 0)
+            reasoning = min(output, max(0, usage.reasoningOutputTokens ?? 0))
+        }
         return AgentEvent(
             id: .codex(time, cumulative: total, last: last),
-            route: .init(.codex, model: model, provider: provider), time: time, tokens: tokens)
+            agent: .codex,
+            time: time,
+            kind: .usage(
+                route: .init(.codex, model: model, provider: provider),
+                tokens: tokens, input: input, cached: cached, output: output, reasoning: reasoning))
     }
 
     private struct Harness: Decodable {
@@ -127,6 +185,7 @@ struct AgentEventDecoder {
             let totalTokens: Int64?
             let inputTokens: Int64?
             let outputTokens: Int64?
+            let reasoningTokens: Int64?
             let cacheReadTokens: Int64?
             let cacheWriteTokens: Int64?
 
@@ -184,9 +243,18 @@ struct AgentEventDecoder {
         }
         guard tokens > 0 else { return nil }
         let source = data.message?.source
+        let freshInput = max(0, usage.inputTokens ?? 0)
+        let cacheRead = max(0, usage.cacheReadTokens ?? 0)
+        let cacheWrite = max(0, usage.cacheWriteTokens ?? 0)
+        let totalInput = freshInput + cacheRead + cacheWrite
+        let output = max(0, usage.outputTokens ?? 0)
+        let reasoning = min(output, max(0, usage.reasoningTokens ?? 0))
         return AgentEvent(
             id: data.message?.id.map(AgentEvent.ID.dsh),
-            route: .init(.dsh, model: source?.model, provider: source?.provider),
-            time: Date(timeIntervalSince1970: Double(ms) / 1000), tokens: tokens)
+            agent: .dsh,
+            time: Date(timeIntervalSince1970: Double(ms) / 1000),
+            kind: .usage(
+                route: .init(.dsh, model: source?.model, provider: source?.provider),
+                tokens: tokens, input: totalInput, cached: cacheRead, output: output, reasoning: reasoning))
     }
 }

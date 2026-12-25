@@ -283,6 +283,7 @@ final class Paper {
     let body: Content
     let layout: Layout
     let stock: Bitmap
+    let imprintImage: CGImage
     let master: CGImage
     let options: Set<Item>
     let tips: [Tip]
@@ -358,7 +359,36 @@ final class Paper {
         tips = zones
         summary = label
         stock = b
+        imprintImage = m.image
         master = b.image
+    }
+
+    func thermalBitmap() -> ThermalBitmap {
+        let scale = Double(imprintImage.width) / 302.0
+        let insetX = Int((12.0 * scale).rounded())
+        let cropWidth = max(1, imprintImage.width - insetX * 2)
+        let cropRect = CGRect(x: insetX, y: 0, width: cropWidth, height: imprintImage.height)
+        let cropped = imprintImage.cropping(to: cropRect) ?? imprintImage
+        let targetWidth = X6Protocol.dotWidth
+        let contentScale = Double(targetWidth) / Double(cropped.width)
+        let topMarginPx = Int((6.0 * (Double(targetWidth) / (302.0 - 24.0))).rounded())
+        let scaledHeight = max(1, Int((Double(cropped.height) * contentScale).rounded()))
+        let targetHeight = topMarginPx + scaledHeight
+        var pixels = [UInt8](repeating: 255, count: targetWidth * targetHeight)
+        pixels.withUnsafeMutableBytes { buffer in
+            guard let base = buffer.baseAddress,
+                let context = CGContext(
+                    data: base, width: targetWidth, height: targetHeight, bitsPerComponent: 8,
+                    bytesPerRow: targetWidth, space: CGColorSpaceCreateDeviceGray(),
+                    bitmapInfo: CGImageAlphaInfo.none.rawValue)
+            else { return }
+            context.setFillColor(gray: 1, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: targetWidth, height: targetHeight))
+            context.interpolationQuality = .high
+            context.draw(cropped, in: CGRect(x: 0, y: 0, width: targetWidth, height: scaledHeight))
+        }
+        return ThermalBitmap.fromGrayscale(
+            pixels, width: targetWidth, height: targetHeight, trimTrailingBlank: true, bottomPadding: 12)
     }
 
     func cpu(_ pose: Pose = rest, _ progress: Double = 1, _ scale: Double = 2) -> CGImage {

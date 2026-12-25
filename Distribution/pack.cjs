@@ -57,7 +57,7 @@ function packageMetadata(config) {
     name, version, description: 'Token Receipt for macOS · Usage and subscription receipts', license: 'MIT',
     ...(config.website && { homepage: config.website }),
     repository: { type: 'git', url: 'git+https://github.com/' + config.repository + '.git' },
-    os: ['darwin'], cpu: ['arm64', 'x64'], engines: { node: '>=24 <25' },
+    os: ['darwin'], cpu: ['arm64', 'x64'], engines: { node: '>=20' },
     bin: { 'token-receipt': 'install.cjs' }, publishConfig: { registry: REGISTRY, access: 'public' }, receipt
   };
 }

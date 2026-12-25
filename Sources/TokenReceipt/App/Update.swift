@@ -153,6 +153,7 @@ import ReleaseKit
                 && !machine.finishing
                 && !machine.exporter.busy && machine.menuDepth == 0 && machine.dialogDepth == 0
                 && !machine.scene.busy && !machine.scene.head.editing && machine.scene.state != .feeding
+                && !machine.thermalPrinter.isBusy
                 && machine.calibrator == nil && machine.antigravitySetup == nil
         else { return .wait }
         return .proceed
@@ -316,10 +317,20 @@ func installFromCLI() throws {
     let folder = home.appendingPathComponent("Applications")
     let target = folder.appendingPathComponent("Token Receipt.app")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    if NSRunningApplication.runningApplications(withBundleIdentifier: config.bundleID).contains(where: {
-        $0.bundleURL?.standardizedFileURL == target.standardizedFileURL
-    }) {
-        throw ReleaseError(L10n.text("请先退出已安装的 Token 小票后再试。", "Quit Token Receipt and try again."))
+    let currentPID = ProcessInfo.processInfo.processIdentifier
+    let matching = NSRunningApplication.runningApplications(withBundleIdentifier: config.bundleID).filter {
+        $0.processIdentifier != currentPID
+            && $0.bundleURL?.standardizedFileURL == target.standardizedFileURL
+    }
+    if !matching.isEmpty {
+        for instance in matching { instance.terminate() }
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline && matching.contains(where: { !$0.isTerminated }) {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        if matching.contains(where: { !$0.isTerminated }) {
+            throw ReleaseError(L10n.text("请先退出已安装的 Token 小票后再试。", "Quit Token Receipt and try again."))
+        }
     }
     let launch: ((URL) throws -> Void)? = args.contains("--no-open") ? nil : { try handoff($0) }
     try Installer.replace(app, target, config, allowSwitch: args.contains("--switch-channel"), launch: launch)

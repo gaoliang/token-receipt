@@ -9,7 +9,7 @@ A native macOS menu bar printer for ChatGPT, Antigravity and Vercel Token Pass. 
 <a id="install"></a>
 ## 安装 · Install
 
-**macOS 13 或更高版本**，支持 Apple Silicon 和 Intel。安装时需要 [Node.js 24.x](https://nodejs.org/en/download)。打开「终端」运行 `node -v`，确认显示 `v24` 开头的版本号，再粘贴这一行。
+**macOS 13 或更高版本**，支持 Apple Silicon 和 Intel。安装时需要 [Node.js 20+](https://nodejs.org/en/download)。打开「终端」运行 `node -v`，确认显示 `v20` 或更高版本的版本号，再粘贴这一行。
 
 ```sh
 npx --yes --registry=https://registry.npmjs.org/ @gaoliangim/token-receipt@latest
@@ -26,7 +26,7 @@ npm 包包含通用版、源码和独立的 Ed25519 签名清单。通用版使�
 
 </details>
 
-**English** · On macOS 13+ with Node.js 24.x, run the command above. The installer verifies the signed manifest and the bundled archives, installs the Universal app into `~/Applications` and launches it. The app is ad-hoc signed and has no Apple notarization. Local builds require Swift 5.9+ and the macOS Command Line Tools.
+**English** · On macOS 13+ with Node.js 20+, run the command above. The installer verifies the signed manifest and the bundled archives, installs the Universal app into `~/Applications` and launches it. The app is ad-hoc signed and has no Apple notarization. Local builds require Swift 5.9+ and the macOS Command Line Tools.
 
 <a id="first-receipt"></a>
 ## 第一次使用 · Your first receipt
@@ -84,6 +84,12 @@ From 0.0.5, daily checks show an orange download arrow in the menu bar. Open the
 接入订阅后按机身右侧黄牌，点琥珀屏展开抽屉，填入任务名，点「结束打票」。行程票按订阅列出开始和结束时同一窗口的剩余额度。Antigravity 按模型组和周期分别对照。Codex 两次都提供当日统计时，还会显示账户 Token 增量。同期其他活动也可能计入，数据可能延迟。撕下行程票或按橙键返回原票。
 
 Press the yellow flag to start. Click the amber display to name the trip, then **Finish and print**. Each plan shows its opening and closing allowances. A Codex token delta appears when comparable daily totals are available. Readings may lag and include concurrent activity. Tear the ticket or press the orange key to return.
+
+### Thermal printer · 原生蓝牙热敏打印（X6 / X6h / Cat）
+
+通过 macOS 原生 CoreBluetooth 直连 X6、X6h 及兼容的 58mm Cat 系列热敏打印机（384 点宽，203 dpi，服务 `AE30`/`AF30`）。右键菜单或「小票设置 → 外观与打印 → 热敏打印机 (X6)」可搜索设备、选择淡 / 标准 / 浓三档浓度、开启「撕票时同时用 X6 打印」或测试走纸。打印直接使用纯油墨 384px 栅格与混合 Atkinson 抖动，不含虚拟纸纹与阴影。蓝牙仅在显式操作时按需初始化，启动与演示模式不会弹窗请求权限。
+
+Connect directly via native CoreBluetooth to X6, X6h, and compatible 58mm Cat thermal printers (384 dots, 203 dpi, `AE30`/`AF30`). Use the menu or **Settings → Printing → Thermal Printer (X6)** to pick a printer, choose Light/Normal/Dark density, enable print-on-tear, or test paper feed. Receipts are rasterized from pure ink using hybrid Atkinson dithering without paper grain or shadows. CoreBluetooth is initialized lazily only when requested.
 
 **Privacy · 隐私**  Plan connections never open session logs. Enabling a local agent reads its session files on this Mac to extract usage metadata. No prompts or responses are saved or uploaded. The app does not read browser cookies. A manually entered Gateway key lasts for the current connection only. JSON imports stay local and are marked as snapshots. You can import [CodexBar usage reports](Docs/Plans.md#导入快照) for Codex and Antigravity. Exported images can include balances and account activity. Review them before sharing.
 

@@ -26,6 +26,10 @@ struct Preferences: Codable {
     var agents: Set<LocalAgent> = []
     var agentFolders = [String: URL]()
     var display = OverviewDisplay()
+    var thermalPrinterID: String?
+    var thermalPrinterName: String?
+    var thermalDensity: X6Protocol.Density = .normal
+    var thermalPrintOnTear = false
 }
 
 // Prior builds encoded Chinese UI labels. Accept them on read and always
@@ -87,5 +91,9 @@ extension Preferences {
         }
         let threshold = read(.lowQuota, lowQuota)
         if Self.thresholds.contains(threshold) { lowQuota = threshold }
+        thermalPrinterID = try? c.decode(String.self, forKey: .thermalPrinterID)
+        thermalPrinterName = try? c.decode(String.self, forKey: .thermalPrinterName)
+        thermalDensity = read(.thermalDensity, thermalDensity)
+        thermalPrintOnTear = read(.thermalPrintOnTear, thermalPrintOnTear)
     }
 }

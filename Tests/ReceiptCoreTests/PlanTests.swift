@@ -62,6 +62,9 @@ func planExamplesDoNotInventBillingHistory(_ plan: PlanID) async throws {
     #expect(result.focus?.fraction == 0.38)
     #expect(result.windows[2].remaining == Measure(45, .credits))
     #expect(result.plan == "ChatGPT Plus")
+    let proLite = try await snapshot(
+        .codex, #"{"rateLimits":{"planType":"prolite","primary":{"usedPercent":50}}}"#)
+    #expect(proLite.plan == "ChatGPT Pro")
 }
 
 @Test func unlimitedIsNotOneHundredPercent() async throws {

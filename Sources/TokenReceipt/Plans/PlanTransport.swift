@@ -67,6 +67,7 @@ private final class GatewayCredits: NSObject, URLSessionTaskDelegate {
 private struct PlanCLI {
     let plan: PlanID
     let executable: URL
+    let extraNodeBin: String?
 
     private static func executableFile(_ path: String) -> Bool {
         let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
@@ -74,22 +75,71 @@ private struct PlanCLI {
             && FileManager.default.isExecutableFile(atPath: path)
     }
 
+    private static func parseSemver(_ name: String) -> [Int] {
+        let trimmed = name.hasPrefix("v") || name.hasPrefix("V") ? String(name.dropFirst()) : name
+        return trimmed.split(separator: ".").map { Int($0) ?? -1 }
+    }
+
+    private static func descendingVersions(_ a: String, _ b: String) -> Bool {
+        let lhs = parseSemver(a)
+        let rhs = parseSemver(b)
+        for index in 0..<max(lhs.count, rhs.count) {
+            let left = index < lhs.count ? lhs[index] : 0
+            let right = index < rhs.count ? rhs[index] : 0
+            if left != right { return left > right }
+        }
+        return a > b
+    }
+
+    private static func versionedNodeBinDirectories(home: String) -> [String] {
+        let fm = FileManager.default
+        let specs: [(root: String, suffix: String)] = [
+            ("\(home)/.nvm/versions/node", "bin"),
+            ("\(home)/.local/share/fnm/node-versions", "installation/bin"),
+            ("\(home)/Library/Application Support/fnm/node-versions", "installation/bin"),
+            ("\(home)/.local/share/mise/installs/node", "bin"),
+            ("\(home)/.asdf/installs/nodejs", "bin"),
+        ]
+        var result = [String]()
+        for spec in specs {
+            guard let entries = try? fm.contentsOfDirectory(atPath: spec.root) else { continue }
+            for entry in entries.sorted(by: descendingVersions) {
+                let candidate = "\(spec.root)/\(entry)/\(spec.suffix)"
+                var isDir: ObjCBool = false
+                if fm.fileExists(atPath: candidate, isDirectory: &isDir), isDir.boolValue {
+                    result.append(candidate)
+                }
+            }
+        }
+        return result
+    }
+
     init(_ plan: PlanID) throws {
         self.plan = plan
         let command = plan == .codex ? "codex" : "agy"
         let override = plan == .codex ? "CODEX_CLI_PATH" : "AGY_CLI_PATH"
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let staticDirs = [
+            "/opt/homebrew/bin", "/usr/local/bin", "\(home)/.local/bin",
+            "\(home)/.antigravity/bin", "\(home)/.antigravity/antigravity/bin",
+            "\(home)/.volta/bin", "\(home)/.npm-global/bin", "\(home)/.npm/bin",
+            "\(home)/.asdf/shims", "\(home)/.local/share/mise/shims",
+            "\(home)/.fnm/aliases/default/bin", "\(home)/.nvm/current/bin",
+            "\(home)/Library/pnpm", "\(home)/.local/share/pnpm",
+            "\(home)/.bun/bin", "\(home)/.yarn/bin",
+        ]
+        let versionedDirs = Self.versionedNodeBinDirectories(home: home)
+        let directories = staticDirs + versionedDirs
+        let discoveredNodeBin = directories.first { Self.executableFile($0 + "/node") }
+
         if let path = ProcessInfo.processInfo.environment[override] {
             guard path.hasPrefix("/"), Self.executableFile(path) else {
                 throw PlanError.missingTool
             }
             executable = URL(fileURLWithPath: path)
+            extraNodeBin = discoveredNodeBin
             return
         }
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let directories = [
-            "/opt/homebrew/bin", "/usr/local/bin", "\(home)/.local/bin",
-            "\(home)/.antigravity/bin", "\(home)/.antigravity/antigravity/bin",
-        ]
         var candidates = [String]()
         if plan == .codex {
             // Launch Services also finds a renamed or relocated Codex app.
@@ -109,6 +159,7 @@ private struct PlanCLI {
             let path = candidates.first(where: Self.executableFile)
         else { throw PlanError.missingTool }
         executable = URL(fileURLWithPath: path)
+        extraNodeBin = discoveredNodeBin
     }
 
     func readUsage() throws -> (limits: Data, activity: Data?) {
@@ -122,8 +173,11 @@ private struct PlanCLI {
                 "HTTP_PROXY",
             ].contains($0.key)
         }
-        env["PATH"] =
-            "\(executable.deletingLastPathComponent().path):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+        let executableDir = executable.deletingLastPathComponent().path
+        var pathEntries = [executableDir]
+        if let extraNodeBin, extraNodeBin != executableDir { pathEntries.append(extraNodeBin) }
+        pathEntries += ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+        env["PATH"] = pathEntries.joined(separator: ":")
         env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
         env["BROWSER"] = "/usr/bin/false"
         process.environment = env

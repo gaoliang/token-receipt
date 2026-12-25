@@ -356,16 +356,22 @@ function install(next, old, options, execute = execFileSync) {
   return true;
 }
 
+function supportedNode(raw = process.versions.node) {
+  if (typeof raw !== 'string') return false;
+  const match = /^v?(\d+)\.\d+\.\d+/.exec(raw.trim());
+  return Boolean(match && Number(match[1]) >= 20);
+}
+
 async function main(args) {
   const options = parse(args);
   if (options.help) {
-    return console.log('token-receipt [--build] [--no-open]\nmacOS 13+ · Node.js 24.x\n' +
+    return console.log('token-receipt [--build] [--no-open]\nmacOS 13+ · Node.js 20+\n' +
       text('优先使用内置通用版。无法启动时自动尝试编译，需要 Swift 5.9+ 和命令行工具。--build 指定持续使用源码。',
         'Tries the universal app first. A local build requires Swift 5.9+ and the command line tools. Use --build to stay on source builds.'));
   }
   assert(process.platform === 'darwin' && parseInt(os.release(), 10) >= 22 && ['arm64', 'x64'].includes(process.arch),
     text('需要 macOS 13 或更高版本。', 'macOS 13 or later is required.'));
-  assert(+process.versions.node.split('.')[0] === 24, text('请使用 Node 24.x', 'Use Node.js 24.x.'));
+  assert(supportedNode(process.versions.node), text('需要 Node.js 20 或更高版本。', 'Node.js 20 or later is required.'));
   const pkg = readJSON(path.join(__dirname, 'package.json'));
   const config = identity({ ...pkg.receipt, version: pkg.version, package: pkg.name,
     publicKey: readFile(__dirname, 'UpdateKey.txt', 128).toString('utf8').trim() });
@@ -388,7 +394,7 @@ async function main(args) {
   }
 }
 
-module.exports = { parse, compare, identity, version, verifyManifest, verifyAsset, inspectZip, choose, installerArguments,
+module.exports = { parse, compare, identity, version, supportedNode, verifyManifest, verifyAsset, inspectZip, choose, installerArguments,
   sourceMarkers, compileSource, prepareInstall, install, stage, readBundle, bundledFiles, sourceFile, digest, REGISTRY, MAX_ZIP };
 if (require.main === module) main(process.argv.slice(2)).catch(error => {
   console.error(error.code === 'ERR_ASSERTION' && error.generatedMessage

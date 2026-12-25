@@ -9,6 +9,8 @@
     <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
     <key>CFBundleLocalizations</key><array><string>zh-Hans</string><string>en</string></array>
     <key>LSUIElement</key><true/>
+    <key>LSMultipleInstancesProhibited</key><true/>
+    <key>NSBluetoothAlwaysUsageDescription</key><string>用于连接 X6 等蓝牙热敏打印机打印纸质小票。Token Receipt uses Bluetooth to connect to X6 and compatible thermal printers.</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>

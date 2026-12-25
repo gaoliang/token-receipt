@@ -8,8 +8,28 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const cli = require('./install.cjs');
-const { fixture } = require('./pack.cjs');
+const { fixture, packageMetadata } = require('./pack.cjs');
 const { allowed, verifyPackage } = require('./verify.cjs');
+
+test('node version requirement accepts Node 20+ and rejects older versions', () => {
+  for (const ok of ['20.0.0', '20.18.1', '22.14.0', '24.2.0', 'v25.0.0']) {
+    assert.equal(cli.supportedNode(ok), true, ok);
+  }
+  for (const bad of ['18.20.4', '19.9.0', '16.0.0', 'invalid', '', null]) {
+    assert.equal(cli.supportedNode(bad), false, String(bad));
+  }
+  const meta = packageMetadata({
+    package: '@gaoliangim/token-receipt',
+    version: '0.1.0',
+    build: 1,
+    minimumOS: '13.0',
+    repository: 'gaoliang/token-receipt',
+    bundleID: 'me.gaoliang.tokenreceipt',
+    teamID: '',
+    publicKey: crypto.randomBytes(32).toString('base64')
+  });
+  assert.deepEqual(meta.engines, { node: '>=20' });
+});
 
 test('command help follows the locale without requiring an installed app', () => {
   const usage = locale => execFileSync(process.execPath, [path.join(__dirname, 'install.cjs'), '--help'], {

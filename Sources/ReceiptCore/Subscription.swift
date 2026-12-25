@@ -66,6 +66,30 @@ extension UsageWindow {
         guard let resetsAt else { return L10n.text("重置时间未知", "No reset reported") }
         return L10n.text("重置 ", "Resets ") + dateText(resetsAt, "MM/dd HH:mm", tz)
     }
+
+    package func compactResetLabel(in tz: TimeZone, now: Date = Date()) -> String {
+        if awaitingFirstUse == true { return L10n.text("首次使用后计时", "Starts on 1st use") }
+        guard let resetsAt else {
+            return fraction == 0
+                ? L10n.text("未使用", "Unused")
+                : L10n.text("重置未知", "No reset")
+        }
+        let delta = resetsAt.timeIntervalSince(now)
+        if delta <= 0 { return L10n.text("即将重置", "Resetting") }
+        if delta < 3600 {
+            let minutes = max(1, Int(delta / 60))
+            return L10n.text("\(minutes)m 后重置", "\(minutes)m left")
+        }
+        if delta < 86400 {
+            let hours = Int(delta / 3600)
+            let minutes = Int(delta.truncatingRemainder(dividingBy: 3600) / 60)
+            let span = minutes > 0 ? "\(hours)h \(minutes)m" : "\(hours)h"
+            return L10n.text("\(span) 后", "\(span) left")
+        }
+        let days = Int(delta / 86400)
+        let hours = Int((delta - Double(days) * 86400) / 3600)
+        return L10n.text("\(days)d \(hours)h 后重置", "Resets \(days)d \(hours)h")
+    }
 }
 
 extension UsageSnapshot {

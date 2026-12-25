@@ -54,6 +54,43 @@ extension SettingsView {
                     }.disabled(machine.calibrator != nil)
                 }
             }
+            Section(L10n.text("热敏打印机 (X6)", "Thermal Printer (X6)")) {
+                let printer = machine.thermalPrinter
+                LabeledContent(L10n.text("当前设备", "Device")) {
+                    Text(printer.displayName).foregroundStyle(
+                        printer.hasSavedPrinter ? .primary : .secondary)
+                }
+                HStack {
+                    Button(L10n.text("搜索 / 切换…", "Find / switch…")) { printer.openPicker() }
+                        .disabled(printer.isBusy)
+                    if printer.hasSavedPrinter {
+                        Button(L10n.text("忘记打印机", "Forget")) { printer.forgetPrinter() }
+                            .disabled(printer.isBusy)
+                    }
+                }
+                Picker(
+                    L10n.text("打印浓度", "Print density"),
+                    selection: model.preference(\.thermalDensity)
+                ) {
+                    ForEach(X6Protocol.Density.allCases, id: \.self) { Text($0.title).tag($0) }
+                }.disabled(printer.isBusy)
+                Toggle(
+                    L10n.text("撕票时同时用 X6 打印", "Also print on X6 when tearing"),
+                    isOn: model.preference(\.thermalPrintOnTear))
+                HStack {
+                    if printer.isBusy {
+                        Button(
+                            printer.isPaused
+                                ? L10n.text("继续打印", "Resume") : L10n.text("暂停打印", "Pause")
+                        ) { printer.togglePause() }
+                        Button(L10n.text("取消打印", "Cancel")) { printer.cancel() }
+                    } else {
+                        Button(L10n.text("打印当前小票", "Print receipt")) { printer.printCurrentReceipt() }
+                            .disabled(machine.printablePaperForThermal == nil)
+                        Button(L10n.text("测试走纸", "Test feed")) { printer.testFeed() }
+                    }
+                }
+            }
         }.formStyle(.grouped)
     }
 

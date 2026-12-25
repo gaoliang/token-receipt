@@ -77,6 +77,7 @@ final class FocusButton: NSButton {
     var message = ""
     var bad = false
     var messageID = UUID()
+    var tearGuide: TearGuide?
     var blinkStart: Double?
     var dots = 0
     var dotTimer: Timer?
@@ -215,6 +216,7 @@ final class FocusButton: NSButton {
         }
         guard paper.body.printable else { return }
         clearMessage()
+        clearTearGuide()
         clearTips()
         NSCursor.closedHand.set()
         grip = Grip(p, e.timestamp, head.slot, paper.height)

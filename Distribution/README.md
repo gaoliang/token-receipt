@@ -1,8 +1,8 @@
 # Token Receipt · Token 小票
 
-A macOS menu bar app that prints AI usage and subscription receipts. The default installer includes the universal app for Apple silicon and Intel Macs. It requires macOS 13 or later and Node.js 24.x.
+A macOS menu bar app that prints AI usage and subscription receipts. The default installer includes the universal app for Apple silicon and Intel Macs. It requires macOS 13 or later and Node.js 20+.
 
-菜单栏里的 AI 用量与订阅小票机。默认安装内置的通用版，支持 Apple 芯片和 Intel Mac。需要 macOS 13 或更高版本和 Node.js 24.x。
+菜单栏里的 AI 用量与订阅小票机。默认安装内置的通用版，支持 Apple 芯片和 Intel Mac。需要 macOS 13 或更高版本和 Node.js 20+。
 
 ```sh
 npx --yes --registry=https://registry.npmjs.org/ @gaoliangim/token-receipt@latest

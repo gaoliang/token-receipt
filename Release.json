@@ -1,6 +1,6 @@
 {
-  "version": "0.0.5",
-  "build": 5,
+  "version": "0.0.6",
+  "build": 6,
   "repository": "gaoliang/token-receipt",
   "package": "@gaoliangim/token-receipt",
   "bundleID": "com.gaoliang.TokenReceipt",

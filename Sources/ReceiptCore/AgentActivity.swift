@@ -111,12 +111,72 @@ package struct AgentActivity: Equatable, Sendable {
         package var tokens: Int64 { usage.tokens }
     }
 
+    package struct DayBucket: Equatable, Sendable {
+        package let date: String
+        package var tokens: Int64
+
+        package init(date: String, tokens: Int64 = 0) {
+            self.date = date
+            self.tokens = tokens
+        }
+    }
+
+    package struct Telemetry: Equatable, Sendable {
+        package var tokens7d: Int64 = 0
+        package var tokens14d: Int64 = 0
+        package var input7d: Int64 = 0
+        package var cached7d: Int64 = 0
+        package var output7d: Int64 = 0
+        package var reasoning7d: Int64 = 0
+        package var routes7d = [Route: Series]()
+        package var days14 = [DayBucket]()
+        package var hours7d = [Int64](repeating: 0, count: 24)
+        package var tasksCompleted = 0
+        package var toolCalls = 0
+        package var compactions = 0
+
+        package init() {}
+
+        package var activeDays14: Int { days14.filter { $0.tokens > 0 }.count }
+
+        package var cacheHitRate: Double? {
+            guard input7d > 0, cached7d > 0 else { return nil }
+            return min(1, Double(cached7d) / Double(input7d))
+        }
+
+        package var nightShare: Double? {
+            guard tokens7d > 0 else { return nil }
+            let nightHours = [0, 1, 2, 3, 20, 21, 22, 23]
+            let total = nightHours.reduce(Int64(0)) { $0 + hours7d[$1] }
+            guard total > 0 else { return nil }
+            return min(1, Double(total) / Double(tokens7d))
+        }
+
+        package var peakHour: (hour: Int, tokens: Int64)? {
+            guard let best = hours7d.enumerated().max(by: { $0.element < $1.element }), best.element > 0
+            else {
+                return nil
+            }
+            return (best.offset, best.element)
+        }
+
+        package var peakDay14: DayBucket? {
+            guard let best = days14.max(by: { $0.tokens < $1.tokens }), best.tokens > 0 else { return nil }
+            return best
+        }
+
+        package func groups7d(by grouping: AgentGrouping) -> [Group] {
+            AgentActivity.buildGroups(from: routes7d, by: grouping)
+        }
+    }
+
     package let readAt: Date
     private var total = Series()
     package var tokens: Int64 { total.tokens }
     package var hours: [Int64] { total.hours }
     package private(set) var routes = [Route: Series]()
     package internal(set) var issues = [LocalAgent: Issue]()
+    package var history = Telemetry()
 
     package init(readAt: Date) { self.readAt = readAt }
 
@@ -129,6 +189,36 @@ package struct AgentActivity: Equatable, Sendable {
         routes[route, default: Series()].add(count, hour: hour)
     }
 
+    package mutating func addHistory(
+        _ count: Int64,
+        to route: Route,
+        dayIndex: Int,
+        hour: Int,
+        inWeek: Bool,
+        input: Int64 = 0,
+        cached: Int64 = 0,
+        output: Int64 = 0,
+        reasoning: Int64 = 0
+    ) {
+        guard count > 0 else { return }
+        if history.days14.indices.contains(dayIndex), count <= Int64.max - history.days14[dayIndex].tokens {
+            history.days14[dayIndex].tokens += count
+        }
+        if count <= Int64.max - history.tokens14d {
+            history.tokens14d += count
+        }
+        guard inWeek, history.hours7d.indices.contains(hour) else { return }
+        if count <= Int64.max - history.tokens7d {
+            history.tokens7d += count
+        }
+        if input > 0, input <= Int64.max - history.input7d { history.input7d += input }
+        if cached > 0, cached <= Int64.max - history.cached7d { history.cached7d += cached }
+        if output > 0, output <= Int64.max - history.output7d { history.output7d += output }
+        if reasoning > 0, reasoning <= Int64.max - history.reasoning7d { history.reasoning7d += reasoning }
+        history.hours7d[hour] += count
+        history.routes7d[route, default: Series()].add(count, hour: hour)
+    }
+
     private struct Pair: Hashable {
         let agent: LocalAgent
         let model: String?
@@ -137,6 +227,10 @@ package struct AgentActivity: Equatable, Sendable {
     /// The same events power both levels of the receipt. Account data
     /// never enters an agent total or gets attributed to a model.
     package func groups(by grouping: AgentGrouping) -> [Group] {
+        Self.buildGroups(from: routes, by: grouping)
+    }
+
+    static func buildGroups(from routes: [Route: Series], by grouping: AgentGrouping) -> [Group] {
         Dictionary(grouping: routes, by: { $0.key.label(grouping) }).map { name, items in
             var combined = Series()
             let pairs = Dictionary(grouping: items) { Pair(agent: $0.key.agent, model: $0.key.model) }

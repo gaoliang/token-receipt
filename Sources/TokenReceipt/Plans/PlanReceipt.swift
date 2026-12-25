@@ -80,4 +80,22 @@ extension Pen {
             if fraction > 0 { fill(boxRect(start, y, (pitch - 2) * fraction, 9)) }
         }
     }
+
+    func inlineAllowanceBar(
+        _ remaining: Double?, x: Double, y: Double, width: Double, segments: Int = 14, height: Double = 7.5
+    ) {
+        guard let remaining else {
+            let count = max(6, Int(width / 4))
+            for i in 0..<count { fill(boxRect(x + Double(i) * 4, y + height / 2 - 0.75, 1.4, 1.4), ink, 0.5) }
+            return
+        }
+        let gap = 1.6
+        let cellW = max(2, (width - gap * Double(segments - 1)) / Double(segments))
+        for index in 0..<segments {
+            let start = x + Double(index) * (cellW + gap)
+            let fraction = min(1, max(0, remaining * Double(segments) - Double(index)))
+            fill(boxRect(start, y, cellW, height), ink, 0.14)
+            if fraction > 0 { fill(boxRect(start, y, cellW * fraction, height)) }
+        }
+    }
 }

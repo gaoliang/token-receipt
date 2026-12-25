@@ -27,11 +27,20 @@ package actor AgentLogReader {
 
     package func read(now: Date = Date(), calendar: Calendar = .current) throws -> AgentActivity {
         let start = calendar.startOfDay(for: now)
+        let weekStart = calendar.date(byAdding: .day, value: -6, to: start) ?? start
+        let historyStart = calendar.date(byAdding: .day, value: -13, to: start) ?? start
         if day != start {
             cache.removeAll()
             day = start
         }
         var report = AgentActivity(readAt: now)
+        var dayIndexByKey = [String: Int]()
+        for offset in 0..<14 {
+            let date = calendar.date(byAdding: .day, value: offset, to: historyStart) ?? historyStart
+            let key = dateText(date, "yyyy-MM-dd", calendar.timeZone)
+            dayIndexByKey[key] = offset
+            report.history.days14.append(.init(date: key, tokens: 0))
+        }
         var keep = Set<URL>()
         for (agent, folder) in folders {
             try Task.checkCancellation()
@@ -41,7 +50,7 @@ package actor AgentLogReader {
                 report.issues[agent] = .missingDirectory
                 continue
             }
-            let files = try candidates(in: folder, for: agent, since: start, report: &report)
+            let files = try candidates(in: folder, for: agent, since: historyStart, report: &report)
             var seen = Set<AgentEvent.ID>()
             let previous = report.tokens
             for file in files {
@@ -54,17 +63,34 @@ package actor AgentLogReader {
                     {
                         parsed = saved
                     } else {
-                        parsed = try parse(file, agent: agent, since: start)
+                        parsed = try parse(file, agent: agent, since: historyStart)
                         cache[file.url] = parsed
                     }
                     keep.insert(file.url)
                     if parsed.partial { report.issues[agent] = .partial }
-                    for event in parsed.events where event.time <= now {
-                        // Provider switch tools can copy an entire Codex rollout,
-                        // changing its session ID and provider but preserving events.
-                        if let id = event.id, !seen.insert(id).inserted { continue }
-                        report.add(
-                            event.tokens, to: event.route, hour: calendar.component(.hour, from: event.time))
+                    for event in parsed.events where event.time <= now && event.time >= historyStart {
+                        switch event.kind {
+                        case .usage(let route, let tokens, let input, let cached, let output, let reasoning):
+                            // Provider switch tools can copy an entire Codex rollout,
+                            // changing its session ID and provider but preserving events.
+                            if let id = event.id, !seen.insert(id).inserted { continue }
+                            let hour = calendar.component(.hour, from: event.time)
+                            if event.time >= start {
+                                report.add(tokens, to: route, hour: hour)
+                            }
+                            let dayKey = dateText(event.time, "yyyy-MM-dd", calendar.timeZone)
+                            let dayIndex = dayIndexByKey[dayKey] ?? -1
+                            report.addHistory(
+                                tokens, to: route, dayIndex: dayIndex, hour: hour,
+                                inWeek: event.time >= weekStart,
+                                input: input, cached: cached, output: output, reasoning: reasoning)
+                        case .taskCompleted:
+                            report.history.tasksCompleted += 1
+                        case .toolCall:
+                            report.history.toolCalls += 1
+                        case .compaction:
+                            report.history.compactions += 1
+                        }
                     }
                 } catch LogInput.Failure.zstd {
                     report.issues[agent] = .needsZstd

@@ -78,6 +78,12 @@ final class Dot: NSView {
     let demoLedger = LedgerSession()
     var ledger: LedgerSession { plans.active?.ledger ?? demoLedger }
     lazy var updates = Updates(self)
+    lazy var thermalPrinter = ThermalPrinterController(self)
+    var printablePaperForThermal: Paper? {
+        if let paper = scene.paper, paper.body.printable { return paper }
+        if let daily, daily.body.printable { return daily }
+        return nil
+    }
     var reminders = Alerts()
     var stamps = MarkBook()
     var ride: Ride?
@@ -198,11 +204,18 @@ final class Dot: NSView {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let antigravitySetup else { return .terminateNow }
+        guard let antigravitySetup else {
+            thermalPrinter.shutdown()
+            return .terminateNow
+        }
         // Wait for Homebrew to leave the installation in a consistent state.
         quitAfterSetup = true
         if case .login = antigravitySetup { setupTask?.cancel() }
         return .terminateLater
+    }
+
+    func applicationWillTerminate(_ note: Notification) {
+        thermalPrinter.shutdown()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -374,6 +387,7 @@ final class Dot: NSView {
             NSEvent.removeMonitor(monitor)
             self.monitor = nil
         }
+        scene.clearTearGuide()
         panel.orderOut(nil)
         status.button?.highlight(false)
         sample = false

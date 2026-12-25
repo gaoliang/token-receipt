@@ -70,7 +70,7 @@ private func dshRow(_ seq: Int, _ tokens: Int) -> String {
     let firstEvent = decoder.decode(Data(row.utf8), from: .codex)
     let first = try #require(firstEvent)
     #expect(first.tokens == 15)
-    #expect(first.route.model == nil && first.route.provider == nil)
+    #expect(first.route?.model == nil && first.route?.provider == nil)
     let limited = AgentActivity.Route(.codex, model: "https://example.org", provider: "sk-secret")
     #expect(limited == first.route)
     let stream = """
@@ -200,4 +200,39 @@ private func zstdFrame(_ line: String) -> Data {
             #expect(groups.reduce(Int64(0)) { $0 + $1.usage.hours[hour] } == report.hours[hour])
         }
     }
+}
+
+@Test func fourteenDayTelemetryTracksCacheAndAutonomy() async throws {
+    let root = try sessionDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let log = [
+        #"{"type":"session_meta","payload":{"model_provider":"openai"}}"#,
+        #"{"type":"turn_context","payload":{"model":"gpt-6.3-astra"}}"#,
+        #"{"timestamp":"2024-12-22T01:00:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":1000},"last_token_usage":{"total_tokens":1000,"input_tokens":950,"cached_input_tokens":900,"output_tokens":50,"reasoning_output_tokens":10}}}}"#,
+        #"{"timestamp":"2024-12-28T01:00:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":1500},"last_token_usage":{"total_tokens":500,"input_tokens":480,"cached_input_tokens":450,"output_tokens":20,"reasoning_output_tokens":5}}}}"#,
+        #"{"timestamp":"2024-12-28T01:01:00Z","type":"response_item","payload":{"type":"function_call","name":"exec"}}"#,
+        #"{"timestamp":"2024-12-28T01:02:00Z","type":"event_msg","payload":{"type":"task_complete"}}"#,
+        #"{"timestamp":"2024-12-28T01:03:00Z","type":"compacted"}"#,
+    ].joined(separator: "\n")
+    try Data(log.utf8).write(to: root.appendingPathComponent("rollout-hist.jsonl"))
+    let reader = AgentLogReader(folders: [.codex: root])
+    let activity = try await reader.read(now: noon, calendar: utc)
+    // Today (2025-01-01) has zero usage, while 7d/14d telemetry retains real history.
+    #expect(activity.tokens == 0)
+    #expect(activity.issues[.codex] == .noUsage)
+    #expect(activity.history.days14.count == 14)
+    #expect(activity.history.activeDays14 == 2)
+    #expect(activity.history.tokens14d == 1500)
+    #expect(activity.history.tokens7d == 500)
+    #expect(activity.history.input7d == 480)
+    #expect(activity.history.cached7d == 450)
+    #expect(activity.history.output7d == 20)
+    #expect(activity.history.reasoning7d == 5)
+    #expect(activity.history.cacheHitRate == 450.0 / 480.0)
+    #expect(activity.history.tasksCompleted == 1)
+    #expect(activity.history.toolCalls == 1)
+    #expect(activity.history.compactions == 1)
+    #expect(activity.history.peakHour?.hour == 1)
+    #expect(activity.history.nightShare == 1.0)
+    #expect(activity.history.groups7d(by: .agent).first?.tokens == 500)
 }

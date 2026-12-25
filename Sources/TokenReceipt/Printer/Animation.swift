@@ -239,8 +239,7 @@ extension Scene {
                         self.paper?.version == p.version
                     else { return }
                     self.owner.prefs.taught = true
-                    self.toast(
-                        L10n.text("下拉撕票 · ", "Pull down to tear · ") + self.owner.prefs.destination.title)
+                    self.showTearGuide()
                 }
             }
         }
@@ -345,6 +344,11 @@ extension Scene {
             self.afterTear = result.error
             self.clearMessage()
             self.clearTips()
+            if !self.owner.testing && self.owner.thermalPrinter.printOnTear
+                && !self.owner.thermalPrinter.isBusy && self.owner.thermalPrinter.hasSavedPrinter
+            {
+                self.owner.thermalPrinter.printBitmap(p.thermalBitmap())
+            }
             if self.owner.visible { self.play(.tear) }
             guard !self.reduced, self.owner.visible, self.grip != nil, let screen = self.window?.screen else {
                 self.completeTear()

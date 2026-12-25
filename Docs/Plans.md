@@ -31,7 +31,7 @@ Antigravity 已有官方 agy 时点「接入」。缺少工具时选择「安装
 | [Antigravity](https://antigravity.google/docs/cli/commands/usage/) | 通过官方 `agy usage --json` 读取。在小票设置中引导安装 1.5.22 以上版本。如桌面版登录可用，无需再次登录。 | 按模型组保留窗口，区分 [剩余比例和计数](https://antigravity.google/docs/cli/statusline/)。禁用项不参与比较。没有重置时间时不生成倒计时。 |
 | [Vercel Token Pass](https://vercel.com/docs/ai-gateway/sdks-and-apis/rest-api#check-credit-balance) | 只向 AI Gateway 发送 `GET /v1/credits`。拒绝重定向，仅使用会话输入或启动环境提供的密钥。 | 只读 `token_pass`。月余额与可选的五小时余额共同限制可用量，取已知余额中的小值并标注对应窗口。当窗口的起止时间均明确为空且已用金额为零时，提示「首次使用后开始计时」。缺失字段不用于推算重置时间。普通余额 `balance` 和累计消费 `total_used` 均不计入。详见 [Token Pass 计费](https://vercel.com/docs/ai-gateway/token-pass/billing)。 |
 
-使用已登录的 CLI 前，应确保可执行文件来自可信安装。应用检查 Homebrew、用户级安装目录和 macOS 应用内的常用 CLI 位置。Codex 和 Vercel 默认每 5 分钟轮询一次，可调至 10、15、30 或 60 分钟。Antigravity 仅在手动操作时读取，包括开始打表和结束打票。非标准安装可通过 `CODEX_CLI_PATH` 或 `AGY_CLI_PATH` 指定可信可执行文件的绝对路径。命令行和网关请求限时 15 秒，单次响应上限 1 MiB。诊断只输出提供方、来源、窗口数、可选的有记录天数或通用错误。
+使用已登录的 CLI 前，应确保可执行文件来自可信安装。应用检查 Homebrew、用户级安装目录、常见 Node 版本管理器目录（nvm、fnm、volta、mise、asdf、pnpm、npm-global）和 macOS 应用内的常用 CLI 位置。Codex 和 Vercel 默认每 5 分钟轮询一次，可调至 10、15、30 或 60 分钟。Antigravity 仅在手动操作时读取，包括开始打表和结束打票。非标准安装可通过 `CODEX_CLI_PATH` 或 `AGY_CLI_PATH` 指定可信可执行文件的绝对路径。命令行和网关请求限时 15 秒，单次响应上限 1 MiB。诊断只输出提供方、来源、窗口数、可选的有记录天数或通用错误。
 
 ### Codex 账户日统计
 
@@ -78,6 +78,15 @@ swift run TokenReceipt --check-plan vercel
 
 - [CodexBar](https://github.com/steipete/CodexBar/blob/main/docs/codex.md) 支持多种认证方式，包括客户端 RPC。[QuotaBar](https://github.com/QuotaBar/QuotaBar/blob/main/Sources/QuotaCore/Providers/CodexClaudeProviders.swift) 直接读取 OAuth 信息。这里让 Codex 自行管理登录。应用按 bundle ID 定位官方桌面客户端，从内置程序查询当前账号的限制。查询账户时不读取认证文件或会话日志。仅在「Agent 与模型」里单独开启后读取对应会话目录。
 - [Google 的统一登录说明](https://antigravity.google/docs/install/?tab=cli)介绍了桌面端与 CLI 的登录复用。按照 [Google 维护者的建议](https://github.com/google-antigravity/antigravity-cli/issues/2053)，只在用户主动连接或刷新时请求额度，不调用内部语言服务器，不读取登录凭据。应用内安装按钮在用户确认后运行 [Homebrew 官方 cask](https://formulae.brew.sh/cask/antigravity-cli)。需要时选择登录，浏览器验证由 Google 工具完成。
+
+## 蓝牙热敏打印（X6 / X6h / Cat 系列）
+
+应用支持通过原生 CoreBluetooth 直连 X6 / X6h / Cat 系列 58mm 热敏打印机（384 点宽、48 字节/行、203 dpi），不依赖任何第三方 Swift 包或命令行桥接。
+
+- **按需初始化**：只有在右键菜单或「小票设置 → 外观与打印 → 热敏打印机 (X6)」点击搜索、打印或测试走纸时才会初始化蓝牙。普通启动、演示与渲染模式不会触发蓝牙权限弹窗。
+- **纯油墨输出**：直接从票面绘制时的纯油墨图层裁剪两侧留白、缩放到 384px 宽度并做混合 Atkinson 抖动，确保文字、条码和二维码锐利，不印出虚拟纸纹和阴影。
+- **浓度与流控**：支持淡（`speed=12, energy=16000`）、标准（`speed=20, energy=26000`）、浓（`speed=30, energy=40000`）三档预设；实时响应 `AE02` 缓存满/就绪流控通知并在打印结束后等待 5 秒再断开连接，防止尾端内容被截断。
+- **打印中交互**：右上角非抢焦浮动进度条支持暂停/继续与取消；打印期间自动延后应用更新检查与安装，防止中断出纸。
 
 ## 数据契约
 

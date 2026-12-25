@@ -52,7 +52,9 @@ struct OverviewSources {
         if !rows.isEmpty { available.append(.plans) }
         if !agents.isEmpty {
             available.append(.agents)
-            if activity?.routes.keys.contains(where: { $0.model != nil }) == true {
+            if activity?.routes.keys.contains(where: { $0.model != nil }) == true
+                || activity?.history.routes7d.keys.contains(where: { $0.model != nil }) == true
+            {
                 available.append(.models)
             }
         }

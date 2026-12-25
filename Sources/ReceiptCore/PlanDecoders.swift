@@ -69,7 +69,7 @@ extension UsageSnapshot {
                 ["free", "plus", "pro", "business", "enterprise", "team", "edu", "go", "prolite"].contains(
                     tier)
             {
-                plan += " " + tier.capitalized
+                plan += " " + (tier == "prolite" ? "Pro" : tier.capitalized)
             }
         case .antigravity:
             let usage = try decoder.decode(AGYReply.self, from: data)

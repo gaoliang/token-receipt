@@ -60,7 +60,7 @@ RECEIPT_PUBLIC_PREVIOUS="$PWD/dist/v0.0.4/fixture.json" \
   RECEIPT_FIXTURES="$PWD/dist/v0.0.5" swift test --filter publicUpgrade
 ```
 
-安装器支持 `--help`、`--build`、`--binary` 和 `--no-open`。两个渠道开关互斥。日常安装和升级无需指定渠道。终端安装要求 Node 24.x，应用运行和更新只使用 macOS 系统组件，源码渠道还需要 Swift 5.9+ 工具链。
+安装器支持 `--help`、`--build`、`--binary` 和 `--no-open`。两个渠道开关互斥。日常安装和升级无需指定渠道。终端安装要求 Node 20+，应用运行和更新只使用 macOS 系统组件，源码渠道还需要 Swift 5.9+ 工具链。
 
 两端先验证原始清单签名和固定发行身份，再校验资产长度、SHA-256 和归档路径。安装前核对目标身份，使用同目录锁、所有权标记和同卷原子交换。旧进程等新进程发回就绪字节，再检查 250 毫秒存活状态。10 秒超时、错误信号或启动即退出会触发回滚。目录或标记不匹配时保留备份供人工检查。`--no-open` 只校验安装，交接成功后的崩溃不在自动回滚范围内。
 
